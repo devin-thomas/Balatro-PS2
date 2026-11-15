@@ -1,0 +1,16 @@
+build/
+balatro_src/
+*.iso
+*.ISO
+*.bin
+*.cue
+Balatro.exe
+Balatro.love
+*.ogg
+*.wav
+*.adp
+balatro_data.js
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
