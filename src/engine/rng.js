@@ -1,0 +1,204 @@
+// Bit-exact port of Balatro's RNG layer (functions/misc_functions.lua + LuaJIT 2.1 Tausworthe PRNG).
+// Uses 32-bit unsigned integer pairs for 64-bit arithmetic so QuickJS on PS2 MIPS R5900 runs without BigInt overhead.
+
+const _dvBuf = new ArrayBuffer(8);
+const _dv = new DataView(_dvBuf);
+
+function utf8Bytes(str) {
+    const out = [];
+    for (let i = 0; i < str.length; i++) {
+        let c = str.charCodeAt(i);
+        if (c < 0x80) {
+            out.push(c);
+        } else if (c < 0x800) {
+            out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+        } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+            const c2 = str.charCodeAt(++i);
+            const cp = 0x10000 + (((c & 0x3ff) << 10) | (c2 & 0x3ff));
+            out.push(
+                0xf0 | (cp >> 18),
+                0x80 | ((cp >> 12) & 0x3f),
+                0x80 | ((cp >> 6) & 0x3f),
+                0x80 | (cp & 0x3f)
+            );
+        } else {
+            out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        }
+    }
+    return out;
+}
+
+export function luaMod1(x) {
+    return x - Math.floor(x);
+}
+
+export function pseudohash(s) {
+    const bytes = utf8Bytes(String(s));
+    let num = 1.0;
+    for (let i = bytes.length - 1; i >= 0; i--) {
+        const b = bytes[i];
+        const luaI = i + 1;
+        num = luaMod1((1.1239285023 / num) * b * Math.PI + Math.PI * luaI);
+    }
+    return num;
+}
+
+export function round13(x) {
+    if (!Number.isFinite(x)) return x;
+    return Number(x.toFixed(13));
+}
+
+// Tausworthe parameters: [k, q, s]
+const TW_K = [63, 58, 55, 47];
+const TW_Q = [31, 19, 24, 21];
+const TW_S = [18, 28, 7, 8];
+const TW_SH = [1, 6, 9, 17]; // 64 - k
+
+export class LuaRandom {
+    constructor(loArr, hiArr) {
+        this.lo = loArr;
+        this.hi = hiArr;
+    }
+
+    static seeded(d) {
+        const lo = new Uint32Array(4);
+        const hi = new Uint32Array(4);
+        let cur = d;
+        for (let i = 0; i < 4; i++) {
+            const mLo = (1 << TW_SH[i]) >>> 0;
+            cur = cur * 3.14159265358979323846 + 2.7182818284590452354;
+            _dv.setFloat64(0, cur, true);
+            let uLo = _dv.getUint32(0, true);
+            let uHi = _dv.getUint32(4, true);
+            if (uHi === 0 && uLo < mLo) {
+                const sum = uLo + mLo;
+                uLo = sum >>> 0;
+                if (sum >= 0x100000000) uHi = (uHi + 1) >>> 0;
+            }
+            lo[i] = uLo;
+            hi[i] = uHi;
+        }
+        const rs = new LuaRandom(lo, hi);
+        for (let i = 0; i < 10; i++) rs.step();
+        return rs;
+    }
+
+    step() {
+        let rLo = 0;
+        let rHi = 0;
+        for (let i = 0; i < 4; i++) {
+            const k = TW_K[i];
+            const q = TW_Q[i];
+            const s = TW_S[i];
+            const sh = TW_SH[i];
+
+            const zLo = this.lo[i];
+            const zHi = this.hi[i];
+
+            // (z << q) ^ z   (q < 32 for all 4 generators)
+            const slLo = (zLo << q) >>> 0;
+            const slHi = ((zHi << q) | (zLo >>> (32 - q))) >>> 0;
+            const xLo = (slLo ^ zLo) >>> 0;
+            const xHi = (slHi ^ zHi) >>> 0;
+
+            // ((z << q) ^ z) >>> (k - s)
+            const rshift = k - s; // 45, 30, 48, 39
+            let p1Lo, p1Hi;
+            if (rshift >= 32) {
+                p1Lo = xHi >>> (rshift - 32);
+                p1Hi = 0;
+            } else {
+                p1Lo = ((xLo >>> rshift) | (xHi << (32 - rshift))) >>> 0;
+                p1Hi = xHi >>> rshift;
+            }
+
+            // (z & (u64::MAX << (64 - k))) << s
+            // sh = 64 - k < 32, so maskHi = 0xFFFFFFFF, maskLo = (0xFFFFFFFF << sh) >>> 0
+            const mLo = (zLo & ((0xffffffff << sh) >>> 0)) >>> 0;
+            const mHi = zHi;
+            // s < 32 for all 4 generators
+            const p2Lo = (mLo << s) >>> 0;
+            const p2Hi = ((mHi << s) | (mLo >>> (32 - s))) >>> 0;
+
+            const nLo = (p1Lo ^ p2Lo) >>> 0;
+            const nHi = (p1Hi ^ p2Hi) >>> 0;
+
+            this.lo[i] = nLo;
+            this.hi[i] = nHi;
+            rLo = (rLo ^ nLo) >>> 0;
+            rHi = (rHi ^ nHi) >>> 0;
+        }
+        return [rLo, rHi];
+    }
+
+    random() {
+        const [rLo, rHi] = this.step();
+        const uLo = rLo >>> 0;
+        const uHi = ((rHi & 0x000fffff) | 0x3ff00000) >>> 0;
+        _dv.setUint32(0, uLo, true);
+        _dv.setUint32(4, uHi, true);
+        return _dv.getFloat64(0, true) - 1.0;
+    }
+
+    randomRange(m, n) {
+        const d = this.random();
+        return Math.floor(d * (n - m + 1)) + m;
+    }
+}
+
+export class RngState {
+    constructor(seed) {
+        this.seed = String(seed);
+        this.hashedSeed = pseudohash(this.seed);
+        this.states = Object.create(null);
+    }
+
+    pseudoseed(key) {
+        let s = this.states[key];
+        if (s === undefined) {
+            s = pseudohash(key + this.seed);
+        }
+        s = Math.abs(round13(luaMod1(2.134453429141 + s * 1.72431234)));
+        this.states[key] = s;
+        return (s + this.hashedSeed) / 2.0;
+    }
+
+    random(key) {
+        return LuaRandom.seeded(this.pseudoseed(key)).random();
+    }
+
+    randomRange(key, min, max) {
+        return LuaRandom.seeded(this.pseudoseed(key)).randomRange(min, max);
+    }
+
+    pseudoshuffle(arr, key) {
+        const seedVal = this.pseudoseed(key);
+        const lr = LuaRandom.seeded(seedVal);
+        if (arr.length > 0 && arr[0] && arr[0].sortId !== undefined) {
+            arr.sort((a, b) => a.sortId - b.sortId);
+        }
+        for (let i = arr.length - 1; i >= 1; i--) {
+            const j = lr.randomRange(1, i + 1) - 1;
+            const tmp = arr[i];
+            arr[i] = arr[j];
+            arr[j] = tmp;
+        }
+        return arr;
+    }
+
+    pseudorandomElement(arr, key) {
+        if (!arr || arr.length === 0) return null;
+        const lr = LuaRandom.seeded(this.pseudoseed(key));
+        const idx = lr.randomRange(1, arr.length) - 1;
+        return arr[idx];
+    }
+}
+
+const SEED_CHARS = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+export function generateRandomSeed() {
+    let out = "";
+    for (let i = 0; i < 8; i++) {
+        out += SEED_CHARS[Math.floor(Math.random() * SEED_CHARS.length)];
+    }
+    return out;
+}
