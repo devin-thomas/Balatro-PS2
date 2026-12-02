@@ -5137,6 +5137,869 @@ function persistSaveData(saveData) {
     return false;
 }
 
+// ---- src/engine/run_joker_state.js ----
+function jokerPassivesOnImpl(run, j) {
+    if (j.id === "j_juggler") run.handSize += 1;
+    else if (j.id === "j_drunkard") {
+        run.roundResetsDiscards += 1;
+        run.discardsLeft += 1;
+    } else if (j.id === "j_merry_andy") {
+        run.handSize -= 1;
+        run.roundResetsDiscards += 3;
+        run.discardsLeft += 3;
+    } else if (j.id === "j_credit_card") run.bankruptAt -= 20;
+    else if (j.id === "j_chicot") {
+        if (run.activeBlind && run.activeBlind.proto.isBoss && !run.activeBlind.disabled) {
+            run.disableBoss();
+        }
+    } else if (j.id === "j_chaos") {
+        run.freeRerolls += 1;
+        calculateRerollCost(run, true);
+    } else if (j.id === "j_turtle_bean") {
+        run.handSize += Math.floor(j.state.extra);
+    } else if (j.id === "j_oops") {
+        run.probNormal *= 2.0;
+    } else if (j.id === "j_to_the_moon") {
+        run.interestAmount += 1;
+    } else if (j.id === "j_troubadour") {
+        run.handSize += 2;
+        run.roundResetsHands -= 1;
+    } else if (j.id === "j_stuntman") {
+        run.handSize -= 2;
+    }
+}
+function jokerPassivesOffImpl(run, j) {
+    if (j.id === "j_juggler") run.handSize -= 1;
+    else if (j.id === "j_drunkard") {
+        run.roundResetsDiscards -= 1;
+        run.discardsLeft -= 1;
+    } else if (j.id === "j_merry_andy") {
+        run.handSize += 1;
+        run.roundResetsDiscards -= 3;
+        run.discardsLeft -= 3;
+    } else if (j.id === "j_credit_card") run.bankruptAt += 20;
+    else if (j.id === "j_chaos") {
+        run.freeRerolls -= 1;
+        calculateRerollCost(run, true);
+    } else if (j.id === "j_turtle_bean") {
+        run.handSize -= Math.floor(j.state.extra);
+    } else if (j.id === "j_oops") {
+        run.probNormal /= 2.0;
+    } else if (j.id === "j_to_the_moon") {
+        run.interestAmount -= 1;
+    } else if (j.id === "j_troubadour") {
+        run.handSize -= 2;
+        run.roundResetsHands += 1;
+    } else if (j.id === "j_stuntman") {
+        run.handSize += 2;
+    }
+}
+function setJokerDebuffedImpl(run, idx, debuff) {
+    const j = run.jokers[idx];
+    if (!j) return;
+    if (j.perishTally === 0 && !debuff) return;
+    if (j.debuffed === debuff) return;
+    j.debuffed = debuff;
+    if (debuff) run.jokerPassivesOff(j);
+    else run.jokerPassivesOn(j);
+}
+function jokerSellingCardPassImpl(run) {
+    for (let i = 0; i < run.jokers.length; i++) {
+        const res = resolveEffectiveJoker(run.jokers, i);
+        if (!res || res.blueprint) continue;
+        if (run.jokers[res.idx].id === "j_campfire") run.jokers[res.idx].state.xMult += 0.25;
+    }
+}
+function validResetCardsImpl(run) {
+    const all = [];
+    const lists = [run.deck, run.hand, run.discardPile];
+    for (let a = 0; a < lists.length; a++) {
+        for (let i = 0; i < lists[a].length; i++) {
+            const c = lists[a][i];
+            if (c.enhancement !== "m_stone") all.push({ sortId: c.sortId, rank: c.rank, suit: c.suit });
+        }
+    }
+    all.sort((a, b) => a.sortId - b.sortId);
+    return all;
+}
+function resetIdolCardImpl(run) {
+    run.idolRank = 14;
+    run.idolSuit = "Spades";
+    const cards = run.validResetCards();
+    if (cards.length > 0) {
+        const pick = cards[elementIndex(run.rng, "idol" + run.ante, cards.length)];
+        run.idolRank = pick.rank;
+        run.idolSuit = pick.suit;
+    }
+}
+function resetMailRankImpl(run) {
+    run.mailCardId = 14;
+    const cards = run.validResetCards();
+    if (cards.length > 0) {
+        const pick = cards[elementIndex(run.rng, "mail" + run.ante, cards.length)];
+        run.mailCardId = pick.rank;
+    }
+}
+function resetAncientCardImpl(run) {
+    const order = ["Spades", "Hearts", "Clubs", "Diamonds"];
+    const pool = order.filter((s) => s !== run.ancientSuit);
+    run.ancientSuit = pool[elementIndex(run.rng, "anc" + run.ante, pool.length)];
+}
+function resetCastleCardImpl(run) {
+    run.castleSuit = "Spades";
+    const cards = run.validResetCards();
+    if (cards.length > 0) {
+        const pick = cards[elementIndex(run.rng, "cas" + run.ante, cards.length)];
+        run.castleSuit = pick.suit;
+    }
+}
+function jokerEnvImpl(run, inPlay) {
+    const extraPlay = inPlay || [];
+    let steel = 0,
+        stone = 0,
+        driver = 0,
+        nine = 0,
+        len = 0;
+    const lists = [run.deck, run.hand, run.discardPile, extraPlay];
+    for (let a = 0; a < lists.length; a++) {
+        for (let i = 0; i < lists[a].length; i++) {
+            const c = lists[a][i];
+            len++;
+            if (c.enhancement === "m_steel") steel++;
+            else if (c.enhancement === "m_stone") stone++;
+            if (c.enhancement) driver++;
+            if (c.enhancement !== "m_stone" && c.rank === 9) nine++;
+        }
+    }
+    let planetsUsed = 0;
+    const uKeys = Object.keys(run.consumableUsage);
+    for (let i = 0; i < uKeys.length; i++) {
+        const m = CONSUMABLE_BY_ID[uKeys[i]];
+        if (m && m.set === "Planet") planetsUsed++;
+    }
+    return {
+        ante: run.ante,
+        probNormal: run.probNormal,
+        deckLen: run.deck.length,
+        discardsLeft: run.discardsLeft,
+        discardsUsedRound: run.discardsUsedRound,
+        handsLeft: run.handsLeft,
+        handsPlayedRound: run.handsPlayedRound,
+        handsPlayedTotal: run.handsPlayedTotal,
+        dollars: run.dollars,
+        skips: run.skips,
+        consumablesLen: run.consumables.length,
+        consumableSlots: run.consumableSlots,
+        jokerSlots: run.jokerSlots,
+        tarotsUsed: run.tarotsUsed,
+        planetsUsed: planetsUsed,
+        mailCardId: run.mailCardId,
+        idolRank: run.idolRank,
+        idolSuit: run.idolSuit,
+        ancientSuit: run.ancientSuit,
+        castleSuit: run.castleSuit,
+        discountPercent: run.discountPercent,
+        observatory: !!run.usedVouchers["v_observatory"],
+        consumableKeys: run.consumables.map((c) => c.id),
+        playingCardsLen: len,
+        startingDeckSize: run.startingDeckSize,
+        steelTally: steel,
+        stoneTally: stone,
+        driverTally: driver,
+        nineTally: nine,
+        blindIsBoss: !!(run.activeBlind && run.activeBlind.proto.isBoss),
+        blindChips: run.activeBlind ? run.activeBlind.chips : 0,
+        gameChips: run.chips,
+        sortIdBase: run.sortIdCounter,
+    };
+}
+function applyJokerOutboxImpl(run, out) {
+    run.sortIdCounter += out.sortIdsUsed || 0;
+    run.playingCardCounter += out.playingCardsDelta || 0;
+    for (let i = 0; i < out.events.length; i++) {
+        const ev = out.events[i];
+        if (ev.type === "create_consumable") {
+            const k = createConsumableKey(run, ev.set, ev.append, false);
+            run.addConsumable(k);
+        } else if (ev.type === "destroy_joker") {
+            const pos = run.jokers.findIndex((j) => j.sortId === ev.sortId);
+            if (pos !== -1) run.removeJokerAt(pos);
+        } else if (ev.type === "set_gros_michel_extinct") {
+            run.poolFlags["gros_michel_extinct"] = true;
+        } else if (ev.type === "create_jokers") {
+            for (let k = 0; k < ev.count; k++) {
+                const j = createJokerForRun(run, 0.0, false, "rif", "Direct");
+                run.addJoker(j);
+            }
+        } else if (ev.type === "disable_boss") {
+            run.disableBoss();
+        } else if (ev.type === "burglar") {
+            run.handsLeft += 3;
+            run.discardsLeft = 0;
+        } else if (ev.type === "create_marble_stone") {
+            const fIdx = elementIndex(run.rng, "marb_fr" + run.ante, 52);
+            const front = cardFrontFromIndex(fIdx);
+            run.playingCardCounter += 1;
+            const card = makeCard(front.rank, front.suit, run.nextSortId(), { enhancement: "m_stone" });
+            run.deck.unshift(card);
+        } else if (ev.type === "create_certificate") {
+            const fIdx = elementIndex(run.rng, "cert_fr" + run.ante, 52);
+            const front = cardFrontFromIndex(fIdx);
+            const sPoll = run.rng.random("certsl" + run.ante);
+            let seal = "Purple";
+            if (sPoll > 0.75) seal = "Red";
+            else if (sPoll > 0.5) seal = "Blue";
+            else if (sPoll > 0.25) seal = "Gold";
+            run.playingCardCounter += 1;
+            const card = makeCard(front.rank, front.suit, run.nextSortId(), { seal });
+            run.hand.push(card);
+            sortCards(run.hand, run.handSort);
+        } else if (ev.type === "gift_card") {
+            for (let k = 0; k < run.jokers.length; k++) run.jokers[k].extraValue += 1;
+            for (let k = 0; k < run.consumables.length; k++) run.consumables[k].extraValue += 1;
+        } else if (ev.type === "turtle_bean_shrink") {
+            run.handSize -= 1;
+        }
+    }
+}
+
+// ---- src/engine/run_round.js ----
+const ROUND_WIN_ANTE = 8;
+function selectBlindImpl(run) {
+    if (run.state !== "BLIND_SELECT") return { ok: false, error: "Wrong state" };
+    run.round += 1;
+    const blindId = run.blindOnDeck === "Small" ? "bl_small" : run.blindOnDeck === "Big" ? "bl_big" : run.bossChoice;
+    run.handsLeft = Math.max(1, run.roundResetsHands);
+    run.discardsLeft = Math.max(0, run.roundResetsDiscards);
+    run.handsPlayedRound = 0;
+    run.discardsUsedRound = 0;
+    run.heartsPlayedThisRound = 0;
+    run.rerollCostIncrease = 0;
+    run.freeRerolls = run.jokers.filter((j) => j.id === "j_chaos" && !j.debuffed).length;
+    calculateRerollCost(run, true);
+    const hKeys = Object.keys(run.hands);
+    for (let i = 0; i < hKeys.length; i++) run.hands[hKeys[i]].playedThisRound = 0;
+    const blind = createActiveBlind(blindId, run.ante, run.stakeMods.scaling, run.anteScaling);
+    run.lastBlindBoss = blind.proto.isBoss;
+    [run.deck, run.hand, run.discardPile].forEach((arr) => {
+        for (let i = 0; i < arr.length; i++) arr[i].faceDown = false;
+    });
+    if (!blind.disabled) {
+        if (blind.id === "bl_water") {
+            blind.discardsSub = run.discardsLeft;
+            run.discardsLeft -= blind.discardsSub;
+        } else if (blind.id === "bl_needle") {
+            blind.handsSub = run.roundResetsHands - 1;
+            run.handsLeft -= blind.handsSub;
+        } else if (blind.id === "bl_manacle") {
+            run.handSize -= 1;
+        } else if (blind.id === "bl_final_acorn") {
+            for (let i = 0; i < run.jokers.length; i++) run.jokers[i].flipped = true;
+            if (run.jokers.length > 1) {
+                let seedVal = 0;
+                for (let k = 0; k < 3; k++) seedVal = run.rng.pseudoseed("aajk");
+                run.jokers.sort((a, b) => a.sortId - b.sortId);
+                const lr = LuaRandom.seeded(seedVal);
+                for (let i = run.jokers.length - 1; i >= 1; i--) {
+                    const j = lr.randomRange(1, i + 1) - 1;
+                    const tmp = run.jokers[i];
+                    run.jokers[i] = run.jokers[j];
+                    run.jokers[j] = tmp;
+                }
+            }
+        }
+    }
+    const pareidolia = findJoker(run.jokers, "j_pareidolia");
+    const smeared = findJoker(run.jokers, "j_smeared");
+    [run.deck, run.hand, run.discardPile].forEach((arr) => {
+        for (let i = 0; i < arr.length; i++) {
+            arr[i].debuff = !!arr[i].permaDebuff || isCardDebuffedByBlind(blind, arr[i], pareidolia, smeared);
+        }
+    });
+    run.activeBlind = blind;
+    const env = run.jokerEnv();
+    const out = {
+        events: [],
+        dollarBuffer: 0,
+        jokerBuffer: 0,
+        consumableBuffer: 0,
+        sortIdsUsed: 0,
+        playingCardsDelta: 0,
+    };
+    runSettingBlindHooks(run.jokers, env, out, run.rng);
+    run.applyJokerOutbox(out);
+    run.rng.pseudoshuffle(run.deck, "nr" + run.ante);
+    applyTags(run, "RoundStartBonus");
+    run.drawToHand();
+    run.state = "PLAYING";
+    run.emitEvent("discover", { key: blind.id, kind: "Blind" });
+    return { ok: true };
+}
+function drawToHandImpl(run) {
+    const blind = run.activeBlind;
+    const serpent =
+        blind &&
+        !blind.disabled &&
+        blind.id === "bl_serpent" &&
+        (run.handsPlayedRound > 0 || run.discardsUsedRound > 0);
+    const effHandSize = run.effectiveHandSize();
+    const space = serpent
+        ? Math.min(run.deck.length, 3)
+        : Math.min(run.deck.length, Math.max(0, effHandSize - run.hand.length));
+    const pareidolia = findJoker(run.jokers, "j_pareidolia");
+    for (let i = 0; i < space; i++) {
+        const card = run.deck.pop();
+        if (!card) break;
+        card.selected = false;
+        card.faceDown = stayFlippedByBlind(
+            blind,
+            run.rng,
+            card,
+            run.handsPlayedRound,
+            run.discardsUsedRound,
+            run.probNormal,
+            pareidolia
+        );
+        if (run.challengeRules && run.challengeRules.flippedCards && !card.faceDown) {
+            if (run.rng.random("flipped_cards" + run.ante) < 1.0 / run.challengeRules.flippedCards) {
+                card.faceDown = true;
+            }
+        }
+        run.hand.push(card);
+    }
+    sortCards(run.hand, run.handSort);
+    if (run.handsPlayedRound === 0 && run.discardsUsedRound === 0) {
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
+        runFirstHandDrawnHooks(run.jokers, out);
+        run.applyJokerOutbox(out);
+    }
+    let crimson = false;
+    if (blind && !blind.disabled) {
+        if (blind.id === "bl_final_bell") {
+            const hasForced = run.forcedCard && run.hand.some((c) => c.sortId === run.forcedCard);
+            if (!hasForced && run.hand.length > 0) {
+                const ids = run.hand.map((c) => c.sortId).sort((a, b) => a - b);
+                run.forcedCard = ids[elementIndex(run.rng, "cerulean_bell", ids.length)];
+                for (let i = 0; i < run.hand.length; i++) {
+                    run.hand[i].forcedSelection = run.hand[i].sortId === run.forcedCard;
+                    if (run.hand[i].forcedSelection) run.hand[i].selected = true;
+                }
+            }
+        }
+        crimson = blind.id === "bl_final_heart" && blind.prepped;
+        blind.prepped = false;
+    }
+    if (crimson) {
+        const cand = run.jokers
+            .filter((j) => !j.debuffed || run.jokers.length < 2)
+            .map((j) => j.sortId)
+            .sort((a, b) => a - b);
+        for (let i = 0; i < run.jokers.length; i++) run.setJokerDebuffed(i, false);
+        if (cand.length > 0) {
+            const sid = cand[elementIndex(run.rng, "crimson_heart", cand.length)];
+            const idx = run.jokers.findIndex((j) => j.sortId === sid);
+            if (idx !== -1) run.setJokerDebuffed(idx, true);
+        }
+    }
+}
+function disableBossImpl(run) {
+    const blind = run.activeBlind;
+    if (!blind || blind.disabled) return;
+    disableActiveBlind(blind);
+    if (blind.id === "bl_water") run.discardsLeft += blind.discardsSub;
+    for (let i = 0; i < run.hand.length; i++) run.hand[i].faceDown = false;
+    if (blind.id === "bl_needle") run.handsLeft += blind.handsSub;
+    if (blind.id === "bl_final_bell") {
+        run.forcedCard = null;
+        for (let i = 0; i < run.hand.length; i++) run.hand[i].forcedSelection = false;
+    }
+    if (blind.id === "bl_manacle") {
+        run.handSize += 1;
+        if (run.deck.length > 0) {
+            const card = run.deck.pop();
+            if (card) {
+                card.selected = false;
+                run.hand.push(card);
+                sortCards(run.hand, run.handSort);
+            }
+        }
+    }
+    [run.deck, run.hand, run.discardPile].forEach((arr) => {
+        for (let i = 0; i < arr.length; i++) arr[i].debuff = !!arr[i].permaDebuff;
+    });
+    if (blind.proto.isBoss && run.chips >= blind.chips && run.state === "PLAYING") {
+        run.endRound();
+    }
+}
+function skipBlindImpl(run) {
+    if (run.state !== "BLIND_SELECT") return { ok: false, error: "Wrong state" };
+    if (run.blindOnDeck === "Boss") return { ok: false, error: "Cannot skip Boss" };
+    run.skips += 1;
+    const stage = run.blindOnDeck;
+    const key = stage === "Small" ? run.blindTagSmall : run.blindTagBig;
+    const orbital = key === "tag_orbital" ? run.orbitalChoice(stage) : null;
+    addTag(run, key, orbital);
+    if (stage === "Small") {
+        run.smallSkipped = true;
+        run.blindOnDeck = "Big";
+    } else {
+        run.bigSkipped = true;
+        run.blindOnDeck = "Boss";
+    }
+    applyTags(run, "Immediate");
+    applyNewBlindChoiceTags(run);
+    return { ok: true };
+}
+function rerollBossImpl(run) {
+    if (!run.canRerollBoss()) return { ok: false, error: "Cannot reroll boss" };
+    run.bossRerolled = true;
+    run.dollars -= 10;
+    run.bossChoice = getNewBoss(run.rng, run.bossesUsed, run.ante, ROUND_WIN_ANTE, run.bannedKeys);
+    applyNewBlindChoiceTags(run);
+    return { ok: true };
+}
+function previewSelectedHandImpl(run) {
+    const sel = run.hand.filter((c) => c.selected);
+    if (sel.length === 0) return null;
+    const info = getPokerHandInfo(sel, run.liveEvalMods());
+    const row = run.hands[info.handType];
+    return {
+        handType: info.handType,
+        level: row.level,
+        chips: row.chips,
+        mult: row.mult,
+        scoring: info.scoring,
+    };
+}
+function playSelectedHandImpl(run) {
+    if (run.state !== "PLAYING") return { ok: false, error: "Wrong state" };
+    const indices = [];
+    for (let i = 0; i < run.hand.length; i++) {
+        if (run.hand[i].selected) indices.push(i);
+    }
+    if (indices.length === 0 || indices.length > 5) return { ok: false, error: "Select 1-5 cards" };
+    if (run.forcedCard) {
+        const fi = run.hand.findIndex((c) => c.sortId === run.forcedCard);
+        if (fi !== -1 && indices.indexOf(fi) === -1) return { ok: false, error: "Forced card must be played" };
+    }
+    const play = [];
+    for (let i = indices.length - 1; i >= 0; i--) {
+        const c = run.hand.splice(indices[i], 1)[0];
+        c.faceDown = false;
+        c.selected = false;
+        c.forcedSelection = false;
+        play.unshift(c);
+    }
+    const blind = run.activeBlind;
+    if (blind && !blind.disabled) {
+        if (blind.id === "bl_hook") {
+            blind.triggered = true;
+            let candidates = run.hand.map((c) => c.sortId);
+            const picked = [];
+            for (let k = 0; k < 2; k++) {
+                if (run.hand.length > k && candidates.length > 0) {
+                    const sorted = candidates.slice().sort((a, b) => a - b);
+                    const sid = sorted[elementIndex(run.rng, "hook", sorted.length)];
+                    candidates = candidates.filter((s) => s !== sid);
+                    picked.push(sid);
+                }
+            }
+            if (picked.length > 0) {
+                const hooked = [];
+                for (let i = run.hand.length - 1; i >= 0; i--) {
+                    if (picked.indexOf(run.hand[i].sortId) !== -1) {
+                        hooked.unshift(run.hand.splice(i, 1)[0]);
+                    }
+                }
+                run.discardCardsInternal(hooked, true);
+            }
+        } else if (blind.id === "bl_tooth") {
+            blind.triggered = true;
+            run.dollars -= play.length;
+        } else if (blind.id === "bl_fish") {
+            blind.prepped = true;
+        } else if (blind.id === "bl_final_heart" && run.jokers.length > 0) {
+            blind.prepped = true;
+        }
+    }
+    run.handsLeft -= 1;
+    const env = run.jokerEnv(play);
+    const out = {
+        events: [],
+        dollarBuffer: 0,
+        jokerBuffer: 0,
+        consumableBuffer: 0,
+        sortIdsUsed: 0,
+        playingCardsDelta: 0,
+    };
+    const dollarsRef = { value: run.dollars };
+    const result = evaluatePlay({
+        play,
+        held: run.hand,
+        jokers: run.jokers,
+        handsTable: run.hands,
+        rng: run.rng,
+        blind: run.activeBlind,
+        mostPlayed: run.mostPlayedHand,
+        dollarsRef,
+        mods: run.liveEvalMods(),
+        probNormal: run.probNormal,
+        balance: !!run.deckDef.config.plasma,
+        chipsDollarCap: !!(run.challengeRules && run.challengeRules.chipsDollarCap),
+        env,
+        out,
+    });
+    run.dollars = dollarsRef.value;
+    run.applyJokerOutbox(out);
+    run.chips += result.score;
+    run.lastHandPlayed = result.handType;
+    run.handsPlayedRound += 1;
+    run.handsPlayedTotal += 1;
+    for (let i = 0; i < play.length; i++) {
+        if (play[i].suit === "Hearts" && play[i].enhancement !== "m_stone") {
+            run.heartsPlayedThisRound += 1;
+        }
+        if (run.challengeRules && run.challengeRules.debuffPlayedCards) {
+            play[i].permaDebuff = true;
+            play[i].debuff = true;
+        }
+    }
+    for (let i = play.length - 1; i >= 0; i--) {
+        if (result.destroyed.indexOf(i) !== -1) {
+            run.destroyedCards.push(play[i]);
+        } else {
+            play[i].playedThisAnte = true;
+            run.discardPile.push(play[i]);
+        }
+    }
+    run.lastPlay = Object.assign({}, result, { playedCards: play });
+    run.emitEvent("play_hand", {
+        result: run.lastPlay,
+        playedCards: play,
+        handsLeft: run.handsLeft,
+        discardsUsed: run.discardsUsedRound,
+    });
+    const wonBlind = run.activeBlind && run.chips >= run.activeBlind.chips;
+    if (wonBlind || run.handsLeft <= 0) {
+        run.endRound();
+    } else {
+        run.drawToHand();
+    }
+    return { ok: true, result: run.lastPlay };
+}
+function discardSelectedCardsImpl(run) {
+    if (run.state !== "PLAYING") return { ok: false, error: "Wrong state" };
+    if (run.discardsLeft <= 0) return { ok: false, error: "No discards left" };
+    const indices = [];
+    for (let i = 0; i < run.hand.length; i++) {
+        if (run.hand[i].selected) indices.push(i);
+    }
+    if (indices.length === 0 || indices.length > 5) return { ok: false, error: "Select 1-5 cards" };
+    if (run.forcedCard) {
+        const fi = run.hand.findIndex((c) => c.sortId === run.forcedCard);
+        if (fi !== -1 && indices.indexOf(fi) === -1) return { ok: false, error: "Forced card must be included" };
+    }
+    const dCost = (run.challengeRules && run.challengeRules.discardCost) || 0;
+    if (dCost > 0 && !run.affordable(dCost)) {
+        return { ok: false, error: "Not enough money" };
+    }
+    if (dCost > 0) {
+        run.dollars -= dCost;
+    }
+    const cards = [];
+    for (let i = indices.length - 1; i >= 0; i--) {
+        const c = run.hand.splice(indices[i], 1)[0];
+        c.selected = false;
+        c.forcedSelection = false;
+        cards.unshift(c);
+    }
+    run.discardsLeft -= 1;
+    const prevDollars = run.dollars;
+    run.discardCardsInternal(cards, false);
+    const earnedDollars = run.dollars - prevDollars;
+    run.discardsUsedRound += 1;
+    run.emitEvent("discard", { discardedCards: cards, earnedDollars });
+    run.drawToHand();
+    return { ok: true, discardedCards: cards, earnedDollars };
+}
+function discardCardsInternalImpl(run, cards, hook) {
+    const env = run.jokerEnv();
+    const mods = run.liveEvalMods();
+    const out = {
+        events: [],
+        dollarBuffer: 0,
+        jokerBuffer: 0,
+        consumableBuffer: 0,
+        sortIdsUsed: 0,
+        playingCardsDelta: 0,
+    };
+    const dollarsRef = { value: run.dollars };
+    runPreDiscardHooks(run.jokers, cards, hook, run.hands, mods, env, (sel, m) => {
+        const info = getPokerHandInfo(sel, m);
+        levelUpHand(run.hands, info.handType, 1);
+    });
+    let purpleTriggers = 0;
+    const destroyedNow = [];
+    for (let i = 0; i < cards.length; i++) {
+        const card = cards[i];
+        if (card.seal === "Purple" && !card.debuff && run.consumables.length + purpleTriggers < run.consumableSlots) {
+            purpleTriggers++;
+        }
+        const removed = runOnDiscardCardHooks(run.jokers, card, cards, env, out, dollarsRef);
+        if (removed) {
+            destroyedNow.push(card);
+            run.destroyedCards.push(card);
+        } else {
+            card.faceDown = false;
+            run.discardPile.push(card);
+        }
+    }
+    if (destroyedNow.length > 0) runOnCardsDestroyedHooks(run.jokers, destroyedNow);
+    run.dollars = dollarsRef.value;
+    run.applyJokerOutbox(out);
+    for (let i = 0; i < purpleTriggers; i++) {
+        const key = createConsumableKey(run, "Tarot", "8ba", false);
+        run.addConsumable(key);
+    }
+}
+function endRoundImpl(run) {
+    let gameOver = !!(run.activeBlind && run.chips - run.activeBlind.chips < 0);
+    const env = run.jokerEnv();
+    const out = {
+        events: [],
+        dollarBuffer: 0,
+        jokerBuffer: 0,
+        consumableBuffer: 0,
+        sortIdsUsed: 0,
+        playingCardsDelta: 0,
+    };
+    const saved = runEndOfRoundJokerHooks(run.jokers, run.hands, gameOver, env, out, run.rng);
+    for (let i = 0; i < run.jokers.length; i++) {
+        if (run.jokers[i].rental) run.dollars -= RENTAL_RATE;
+        const pt = run.jokers[i].perishTally;
+        if (pt === 1) {
+            run.jokers[i].perishTally = 0;
+            run.setJokerDebuffed(i, true);
+        } else if (pt !== null && pt > 1) {
+            run.jokers[i].perishTally = pt - 1;
+        }
+    }
+    run.applyJokerOutbox(out);
+    if (saved) gameOver = false;
+    if (gameOver) {
+        run.state = "GAME_OVER";
+        run.emitEvent("game_over", {});
+        return;
+    }
+    run.unusedDiscards += run.discardsLeft;
+    const blind = run.activeBlind;
+    if (!blind) return;
+    const blindProto = blind.proto;
+    const blindDisabled = blind.disabled;
+    const defeatedAnte = run.ante;
+    if (run.ante === ROUND_WIN_ANTE && blindProto.isBoss && !run.endless) {
+        run.won = true;
+    }
+    if (blindProto.isBoss) {
+        const drawnMost = mostPlayedPokerHand(run.hands);
+        run.mostPlayedHand = run.rng.picks
+            ? run.rng.picks.decide({ kind: "ox_most_played", ante: run.ante }, drawnMost, null)
+            : drawnMost;
+    }
+    if (blindProto.isBoss && run.challengeRules) {
+        if (run.challengeRules.setEternalAnte === defeatedAnte) {
+            for (let i = 0; i < run.jokers.length; i++) {
+                run.jokers[i].eternal = true;
+                run.jokers[i].perishTally = null;
+            }
+        }
+        if (run.challengeRules.setJokerSlotsAnte === defeatedAnte) {
+            let negCount = 0;
+            for (let i = 0; i < run.jokers.length; i++) {
+                if (run.jokers[i].edition === "negative") negCount++;
+            }
+            run.jokerSlots = negCount;
+        }
+    }
+    let planetTriggers = 0;
+    for (let i = 0; i < run.hand.length; i++) {
+        const card = run.hand[i];
+        let total = 1;
+        let rep = 0;
+        while (rep < total) {
+            let hDollars = 0;
+            let blueFired = false;
+            if (!card.debuff) {
+                if (card.enhancement === "m_gold") hDollars = 3;
+                if (card.seal === "Blue" && run.consumables.length + planetTriggers < run.consumableSlots) {
+                    planetTriggers++;
+                    blueFired = true;
+                }
+            }
+            if (rep === 0) {
+                const has = hDollars > 0 || blueFired;
+                if (card.seal === "Red" && !card.debuff && has) total += 1;
+                if (has) {
+                    for (let m = 0; m < run.jokers.length; m++) {
+                        const r = resolveEffectiveJoker(run.jokers, m);
+                        if (r && run.jokers[r.idx].id === "j_mime") total += 1;
+                    }
+                }
+            }
+            run.dollars += hDollars;
+            rep++;
+        }
+    }
+    const jokerDollars = getJokerDollarBonus(run.jokers, run.jokerEnv());
+    if (run.lastHandPlayed) {
+        for (let i = 0; i < planetTriggers; i++) {
+            run.addConsumable(planetForHand(run.lastHandPlayed));
+        }
+    }
+    const blindDollars = run.chips >= blind.chips ? run.blindReward(blindProto) : 0;
+    const handsBonus =
+        run.handsLeft > 0 && !(run.challengeRules && run.challengeRules.noExtraHandMoney)
+            ? run.handsLeft * run.moneyPerHand
+            : 0;
+    const discardsBonus =
+        run.discardsLeft > 0 && run.moneyPerDiscard !== 0 ? run.discardsLeft * run.moneyPerDiscard : 0;
+    let investmentDollars = 0;
+    if (run.lastBlindBoss) {
+        const keptTags = [];
+        for (let i = 0; i < run.tags.length; i++) {
+            if (run.tags[i].id === "tag_investment") investmentDollars += 25;
+            else keptTags.push(run.tags[i]);
+        }
+        run.tags = keptTags;
+    }
+    const anaglyphTag = !!run.deckDef.config.anaglyph && run.lastBlindBoss;
+    let interestDollars = 0;
+    if (run.dollars >= 5 && !run.noInterest) {
+        interestDollars = run.interestAmount * Math.min(Math.floor(run.dollars / 5), Math.floor(run.interestCap / 5));
+    }
+    const totalCashout = blindDollars + handsBonus + discardsBonus + jokerDollars + investmentDollars + interestDollars;
+    run.pendingCashout = totalCashout;
+    run.evalBreakdown = {
+        blindProto,
+        blindDollars,
+        handsLeft: run.handsLeft,
+        handsBonus,
+        discardsLeft: run.discardsLeft,
+        discardsBonus,
+        jokerDollars,
+        investmentDollars,
+        interestDollars,
+        totalCashout,
+    };
+    if (anaglyphTag) addTag(run, "tag_double", null);
+    if (blindProto.id === "bl_manacle" && !blindDisabled) run.handSize += 1;
+    [run.deck, run.hand, run.discardPile].forEach((arr) => {
+        for (let i = 0; i < arr.length; i++) arr[i].debuff = !!arr[i].permaDebuff;
+    });
+    while (run.hand.length > 0) {
+        const c = run.hand.shift();
+        if (c) {
+            c.faceDown = false;
+            c.selected = false;
+            run.discardPile.push(c);
+        }
+    }
+    if (blindProto.isBoss) {
+        run.ante += 1;
+        run.currentVoucher = nextVoucherKey(run, false);
+        [run.deck, run.discardPile].forEach((arr) => {
+            for (let i = 0; i < arr.length; i++) arr[i].playedThisAnte = false;
+        });
+    }
+    const returned = run.discardPile.splice(0, run.discardPile.length);
+    run.deck = returned.concat(run.deck);
+    if (run.tempHandsize) {
+        run.handSize -= run.tempHandsize;
+        run.tempHandsize = null;
+    }
+    if (run.tempRerollCost !== null) {
+        run.tempRerollCost = null;
+        calculateRerollCost(run, true);
+    }
+    run.resetIdolCard();
+    run.resetMailRank();
+    run.resetAncientCard();
+    run.resetCastleCard();
+    for (let i = 0; i < run.jokers.length; i++) {
+        run.jokers[i].flipped = false;
+        run.setJokerDebuffed(i, false);
+    }
+    run.forcedCard = null;
+    run.state = "ROUND_EVAL";
+    run.emitEvent("round_win", {
+        blindProto,
+        round: run.round,
+        handsPlayedRound: run.handsPlayedRound,
+        discardsUsedRound: run.discardsUsedRound,
+        lastHandPlayed: run.lastHandPlayed,
+        defeatedAnte,
+    });
+    if (blindProto.isBoss) {
+        run.emitEvent("ante_up", { ante: run.ante });
+    }
+    if (run.won && blindProto.isBoss && run.ante === ROUND_WIN_ANTE + 1 && !run.endless) {
+        run.emitEvent("win", {
+            deckKey: run.deckKey,
+            stakeLevel: run.stakeLevel,
+            challengeId: run.challengeId,
+            seeded: run.seeded,
+            round: run.round,
+            handsPlayedTotal: run.handsPlayedTotal,
+            everHadFiveOrMoreJokers: run.everHadFiveOrMoreJokers,
+        });
+    }
+}
+function cashOutImpl(run) {
+    if (run.state !== "ROUND_EVAL") return { ok: false, error: "Wrong state" };
+    run.rng.pseudoshuffle(run.deck, "cashout" + run.ante);
+    run.discardsLeft = Math.max(0, run.roundResetsDiscards);
+    run.handsLeft = Math.max(1, run.roundResetsHands);
+    run.shopFree = false;
+    run.shopD6ed = false;
+    run.dollars += run.pendingCashout;
+    run.pendingCashout = 0;
+    run.chips = 0;
+    const wasBoss = !!(run.activeBlind && run.activeBlind.proto.isBoss);
+    if (run.activeBlind) {
+        if (run.activeBlind.id === "bl_small") run.smallDefeated = true;
+        else if (run.activeBlind.id === "bl_big") run.bigDefeated = true;
+    }
+    run.activeBlind = null;
+    if (wasBoss) {
+        run.blindAnte = run.ante;
+        run.blindTagSmall = nextTagKey(run);
+        run.blindTagBig = nextTagKey(run);
+        run.smallDefeated = false;
+        run.bigDefeated = false;
+        run.smallSkipped = false;
+        run.bigSkipped = false;
+        run.bossChoice = getNewBoss(run.rng, run.bossesUsed, run.ante, ROUND_WIN_ANTE, run.bannedKeys);
+        run.bossRerolled = false;
+    }
+    if (!run.smallDefeated && !run.smallSkipped) run.blindOnDeck = "Small";
+    else if (!run.bigDefeated && !run.bigSkipped) run.blindOnDeck = "Big";
+    else run.blindOnDeck = "Boss";
+    if (run.won && !run.endless) {
+        run.state = "WON";
+    } else {
+        run.state = "SHOP";
+        generateShop(run);
+    }
+    return { ok: true };
+}
+
 // ---- src/engine/run.js ----
 const WIN_ANTE = 8;
 class BalatroRun {
@@ -5459,425 +6322,8 @@ class BalatroRun {
         this.consumables.push(c);
         return c;
     }
-    jokerPassivesOn(j) {
-        if (j.id === "j_juggler") this.handSize += 1;
-        else if (j.id === "j_drunkard") {
-            this.roundResetsDiscards += 1;
-            this.discardsLeft += 1;
-        } else if (j.id === "j_merry_andy") {
-            this.handSize -= 1;
-            this.roundResetsDiscards += 3;
-            this.discardsLeft += 3;
-        } else if (j.id === "j_credit_card") this.bankruptAt -= 20;
-        else if (j.id === "j_chicot") {
-            if (this.activeBlind && this.activeBlind.proto.isBoss && !this.activeBlind.disabled) {
-                this.disableBoss();
-            }
-        } else if (j.id === "j_chaos") {
-            this.freeRerolls += 1;
-            calculateRerollCost(this, true);
-        } else if (j.id === "j_turtle_bean") {
-            this.handSize += Math.floor(j.state.extra);
-        } else if (j.id === "j_oops") {
-            this.probNormal *= 2.0;
-        } else if (j.id === "j_to_the_moon") {
-            this.interestAmount += 1;
-        } else if (j.id === "j_troubadour") {
-            this.handSize += 2;
-            this.roundResetsHands -= 1;
-        } else if (j.id === "j_stuntman") {
-            this.handSize -= 2;
-        }
-    }
-    jokerPassivesOff(j) {
-        if (j.id === "j_juggler") this.handSize -= 1;
-        else if (j.id === "j_drunkard") {
-            this.roundResetsDiscards -= 1;
-            this.discardsLeft -= 1;
-        } else if (j.id === "j_merry_andy") {
-            this.handSize += 1;
-            this.roundResetsDiscards -= 3;
-            this.discardsLeft -= 3;
-        } else if (j.id === "j_credit_card") this.bankruptAt += 20;
-        else if (j.id === "j_chaos") {
-            this.freeRerolls -= 1;
-            calculateRerollCost(this, true);
-        } else if (j.id === "j_turtle_bean") {
-            this.handSize -= Math.floor(j.state.extra);
-        } else if (j.id === "j_oops") {
-            this.probNormal /= 2.0;
-        } else if (j.id === "j_to_the_moon") {
-            this.interestAmount -= 1;
-        } else if (j.id === "j_troubadour") {
-            this.handSize -= 2;
-            this.roundResetsHands += 1;
-        } else if (j.id === "j_stuntman") {
-            this.handSize += 2;
-        }
-    }
-    setJokerDebuffed(idx, debuff) {
-        const j = this.jokers[idx];
-        if (!j) return;
-        if (j.perishTally === 0 && !debuff) return;
-        if (j.debuffed === debuff) return;
-        j.debuffed = debuff;
-        if (debuff) this.jokerPassivesOff(j);
-        else this.jokerPassivesOn(j);
-    }
-    jokerSellingCardPass() {
-        for (let i = 0; i < this.jokers.length; i++) {
-            const res = resolveEffectiveJoker(this.jokers, i);
-            if (!res || res.blueprint) continue;
-            if (this.jokers[res.idx].id === "j_campfire") this.jokers[res.idx].state.xMult += 0.25;
-        }
-    }
     applyVoucher(key) {
         applyVoucherEffect(this, key);
-    }
-    validResetCards() {
-        const all = [];
-        const lists = [this.deck, this.hand, this.discardPile];
-        for (let a = 0; a < lists.length; a++) {
-            for (let i = 0; i < lists[a].length; i++) {
-                const c = lists[a][i];
-                if (c.enhancement !== "m_stone") all.push({ sortId: c.sortId, rank: c.rank, suit: c.suit });
-            }
-        }
-        all.sort((a, b) => a.sortId - b.sortId);
-        return all;
-    }
-    resetIdolCard() {
-        this.idolRank = 14;
-        this.idolSuit = "Spades";
-        const cards = this.validResetCards();
-        if (cards.length > 0) {
-            const pick = cards[elementIndex(this.rng, "idol" + this.ante, cards.length)];
-            this.idolRank = pick.rank;
-            this.idolSuit = pick.suit;
-        }
-    }
-    resetMailRank() {
-        this.mailCardId = 14;
-        const cards = this.validResetCards();
-        if (cards.length > 0) {
-            const pick = cards[elementIndex(this.rng, "mail" + this.ante, cards.length)];
-            this.mailCardId = pick.rank;
-        }
-    }
-    resetAncientCard() {
-        const order = ["Spades", "Hearts", "Clubs", "Diamonds"];
-        const pool = order.filter((s) => s !== this.ancientSuit);
-        this.ancientSuit = pool[elementIndex(this.rng, "anc" + this.ante, pool.length)];
-    }
-    resetCastleCard() {
-        this.castleSuit = "Spades";
-        const cards = this.validResetCards();
-        if (cards.length > 0) {
-            const pick = cards[elementIndex(this.rng, "cas" + this.ante, cards.length)];
-            this.castleSuit = pick.suit;
-        }
-    }
-    jokerEnv(inPlay) {
-        const extraPlay = inPlay || [];
-        let steel = 0,
-            stone = 0,
-            driver = 0,
-            nine = 0,
-            len = 0;
-        const lists = [this.deck, this.hand, this.discardPile, extraPlay];
-        for (let a = 0; a < lists.length; a++) {
-            for (let i = 0; i < lists[a].length; i++) {
-                const c = lists[a][i];
-                len++;
-                if (c.enhancement === "m_steel") steel++;
-                else if (c.enhancement === "m_stone") stone++;
-                if (c.enhancement) driver++;
-                if (c.enhancement !== "m_stone" && c.rank === 9) nine++;
-            }
-        }
-        let planetsUsed = 0;
-        const uKeys = Object.keys(this.consumableUsage);
-        for (let i = 0; i < uKeys.length; i++) {
-            const m = CONSUMABLE_BY_ID[uKeys[i]];
-            if (m && m.set === "Planet") planetsUsed++;
-        }
-        return {
-            ante: this.ante,
-            probNormal: this.probNormal,
-            deckLen: this.deck.length,
-            discardsLeft: this.discardsLeft,
-            discardsUsedRound: this.discardsUsedRound,
-            handsLeft: this.handsLeft,
-            handsPlayedRound: this.handsPlayedRound,
-            handsPlayedTotal: this.handsPlayedTotal,
-            dollars: this.dollars,
-            skips: this.skips,
-            consumablesLen: this.consumables.length,
-            consumableSlots: this.consumableSlots,
-            jokerSlots: this.jokerSlots,
-            tarotsUsed: this.tarotsUsed,
-            planetsUsed: planetsUsed,
-            mailCardId: this.mailCardId,
-            idolRank: this.idolRank,
-            idolSuit: this.idolSuit,
-            ancientSuit: this.ancientSuit,
-            castleSuit: this.castleSuit,
-            discountPercent: this.discountPercent,
-            observatory: !!this.usedVouchers["v_observatory"],
-            consumableKeys: this.consumables.map((c) => c.id),
-            playingCardsLen: len,
-            startingDeckSize: this.startingDeckSize,
-            steelTally: steel,
-            stoneTally: stone,
-            driverTally: driver,
-            nineTally: nine,
-            blindIsBoss: !!(this.activeBlind && this.activeBlind.proto.isBoss),
-            blindChips: this.activeBlind ? this.activeBlind.chips : 0,
-            gameChips: this.chips,
-            sortIdBase: this.sortIdCounter,
-        };
-    }
-    applyJokerOutbox(out) {
-        this.sortIdCounter += out.sortIdsUsed || 0;
-        this.playingCardCounter += out.playingCardsDelta || 0;
-        for (let i = 0; i < out.events.length; i++) {
-            const ev = out.events[i];
-            if (ev.type === "create_consumable") {
-                const k = createConsumableKey(this, ev.set, ev.append, false);
-                this.addConsumable(k);
-            } else if (ev.type === "destroy_joker") {
-                const pos = this.jokers.findIndex((j) => j.sortId === ev.sortId);
-                if (pos !== -1) this.removeJokerAt(pos);
-            } else if (ev.type === "set_gros_michel_extinct") {
-                this.poolFlags["gros_michel_extinct"] = true;
-            } else if (ev.type === "create_jokers") {
-                for (let k = 0; k < ev.count; k++) {
-                    const j = createJokerForRun(this, 0.0, false, "rif", "Direct");
-                    this.addJoker(j);
-                }
-            } else if (ev.type === "disable_boss") {
-                this.disableBoss();
-            } else if (ev.type === "burglar") {
-                this.handsLeft += 3;
-                this.discardsLeft = 0;
-            } else if (ev.type === "create_marble_stone") {
-                const fIdx = elementIndex(this.rng, "marb_fr" + this.ante, 52);
-                const front = cardFrontFromIndex(fIdx);
-                this.playingCardCounter += 1;
-                const card = makeCard(front.rank, front.suit, this.nextSortId(), { enhancement: "m_stone" });
-                this.deck.unshift(card);
-            } else if (ev.type === "create_certificate") {
-                const fIdx = elementIndex(this.rng, "cert_fr" + this.ante, 52);
-                const front = cardFrontFromIndex(fIdx);
-                const sPoll = this.rng.random("certsl" + this.ante);
-                let seal = "Purple";
-                if (sPoll > 0.75) seal = "Red";
-                else if (sPoll > 0.5) seal = "Blue";
-                else if (sPoll > 0.25) seal = "Gold";
-                this.playingCardCounter += 1;
-                const card = makeCard(front.rank, front.suit, this.nextSortId(), { seal });
-                this.hand.push(card);
-                sortCards(this.hand, this.handSort);
-            } else if (ev.type === "gift_card") {
-                for (let k = 0; k < this.jokers.length; k++) this.jokers[k].extraValue += 1;
-                for (let k = 0; k < this.consumables.length; k++) this.consumables[k].extraValue += 1;
-            } else if (ev.type === "turtle_bean_shrink") {
-                this.handSize -= 1;
-            }
-        }
-    }
-    selectBlind() {
-        if (this.state !== "BLIND_SELECT") return { ok: false, error: "Wrong state" };
-        this.round += 1;
-        const blindId =
-            this.blindOnDeck === "Small" ? "bl_small" : this.blindOnDeck === "Big" ? "bl_big" : this.bossChoice;
-        this.handsLeft = Math.max(1, this.roundResetsHands);
-        this.discardsLeft = Math.max(0, this.roundResetsDiscards);
-        this.handsPlayedRound = 0;
-        this.discardsUsedRound = 0;
-        this.heartsPlayedThisRound = 0;
-        this.rerollCostIncrease = 0;
-        this.freeRerolls = this.jokers.filter((j) => j.id === "j_chaos" && !j.debuffed).length;
-        calculateRerollCost(this, true);
-        const hKeys = Object.keys(this.hands);
-        for (let i = 0; i < hKeys.length; i++) this.hands[hKeys[i]].playedThisRound = 0;
-        const blind = createActiveBlind(blindId, this.ante, this.stakeMods.scaling, this.anteScaling);
-        this.lastBlindBoss = blind.proto.isBoss;
-        [this.deck, this.hand, this.discardPile].forEach((arr) => {
-            for (let i = 0; i < arr.length; i++) arr[i].faceDown = false;
-        });
-        if (!blind.disabled) {
-            if (blind.id === "bl_water") {
-                blind.discardsSub = this.discardsLeft;
-                this.discardsLeft -= blind.discardsSub;
-            } else if (blind.id === "bl_needle") {
-                blind.handsSub = this.roundResetsHands - 1;
-                this.handsLeft -= blind.handsSub;
-            } else if (blind.id === "bl_manacle") {
-                this.handSize -= 1;
-            } else if (blind.id === "bl_final_acorn") {
-                for (let i = 0; i < this.jokers.length; i++) this.jokers[i].flipped = true;
-                if (this.jokers.length > 1) {
-                    let seedVal = 0;
-                    for (let k = 0; k < 3; k++) seedVal = this.rng.pseudoseed("aajk");
-                    this.jokers.sort((a, b) => a.sortId - b.sortId);
-                    const lr = LuaRandom.seeded(seedVal);
-                    for (let i = this.jokers.length - 1; i >= 1; i--) {
-                        const j = lr.randomRange(1, i + 1) - 1;
-                        const tmp = this.jokers[i];
-                        this.jokers[i] = this.jokers[j];
-                        this.jokers[j] = tmp;
-                    }
-                }
-            }
-        }
-        const pareidolia = findJoker(this.jokers, "j_pareidolia");
-        const smeared = findJoker(this.jokers, "j_smeared");
-        [this.deck, this.hand, this.discardPile].forEach((arr) => {
-            for (let i = 0; i < arr.length; i++) {
-                arr[i].debuff = !!arr[i].permaDebuff || isCardDebuffedByBlind(blind, arr[i], pareidolia, smeared);
-            }
-        });
-        this.activeBlind = blind;
-        const env = this.jokerEnv();
-        const out = {
-            events: [],
-            dollarBuffer: 0,
-            jokerBuffer: 0,
-            consumableBuffer: 0,
-            sortIdsUsed: 0,
-            playingCardsDelta: 0,
-        };
-        runSettingBlindHooks(this.jokers, env, out, this.rng);
-        this.applyJokerOutbox(out);
-        this.rng.pseudoshuffle(this.deck, "nr" + this.ante);
-        applyTags(this, "RoundStartBonus");
-        this.drawToHand();
-        this.state = "PLAYING";
-        this.emitEvent("discover", { key: blind.id, kind: "Blind" });
-        return { ok: true };
-    }
-    drawToHand() {
-        const blind = this.activeBlind;
-        const serpent =
-            blind &&
-            !blind.disabled &&
-            blind.id === "bl_serpent" &&
-            (this.handsPlayedRound > 0 || this.discardsUsedRound > 0);
-        const effHandSize = this.effectiveHandSize();
-        const space = serpent
-            ? Math.min(this.deck.length, 3)
-            : Math.min(this.deck.length, Math.max(0, effHandSize - this.hand.length));
-        const pareidolia = findJoker(this.jokers, "j_pareidolia");
-        for (let i = 0; i < space; i++) {
-            const card = this.deck.pop();
-            if (!card) break;
-            card.selected = false;
-            card.faceDown = stayFlippedByBlind(
-                blind,
-                this.rng,
-                card,
-                this.handsPlayedRound,
-                this.discardsUsedRound,
-                this.probNormal,
-                pareidolia
-            );
-            if (this.challengeRules && this.challengeRules.flippedCards && !card.faceDown) {
-                if (this.rng.random("flipped_cards" + this.ante) < 1.0 / this.challengeRules.flippedCards) {
-                    card.faceDown = true;
-                }
-            }
-            this.hand.push(card);
-        }
-        sortCards(this.hand, this.handSort);
-        if (this.handsPlayedRound === 0 && this.discardsUsedRound === 0) {
-            const out = {
-                events: [],
-                dollarBuffer: 0,
-                jokerBuffer: 0,
-                consumableBuffer: 0,
-                sortIdsUsed: 0,
-                playingCardsDelta: 0,
-            };
-            runFirstHandDrawnHooks(this.jokers, out);
-            this.applyJokerOutbox(out);
-        }
-        let crimson = false;
-        if (blind && !blind.disabled) {
-            if (blind.id === "bl_final_bell") {
-                const hasForced = this.forcedCard && this.hand.some((c) => c.sortId === this.forcedCard);
-                if (!hasForced && this.hand.length > 0) {
-                    const ids = this.hand.map((c) => c.sortId).sort((a, b) => a - b);
-                    this.forcedCard = ids[elementIndex(this.rng, "cerulean_bell", ids.length)];
-                    for (let i = 0; i < this.hand.length; i++) {
-                        this.hand[i].forcedSelection = this.hand[i].sortId === this.forcedCard;
-                        if (this.hand[i].forcedSelection) this.hand[i].selected = true;
-                    }
-                }
-            }
-            crimson = blind.id === "bl_final_heart" && blind.prepped;
-            blind.prepped = false;
-        }
-        if (crimson) {
-            const cand = this.jokers
-                .filter((j) => !j.debuffed || this.jokers.length < 2)
-                .map((j) => j.sortId)
-                .sort((a, b) => a - b);
-            for (let i = 0; i < this.jokers.length; i++) this.setJokerDebuffed(i, false);
-            if (cand.length > 0) {
-                const sid = cand[elementIndex(this.rng, "crimson_heart", cand.length)];
-                const idx = this.jokers.findIndex((j) => j.sortId === sid);
-                if (idx !== -1) this.setJokerDebuffed(idx, true);
-            }
-        }
-    }
-    disableBoss() {
-        const blind = this.activeBlind;
-        if (!blind || blind.disabled) return;
-        disableActiveBlind(blind);
-        if (blind.id === "bl_water") this.discardsLeft += blind.discardsSub;
-        for (let i = 0; i < this.hand.length; i++) this.hand[i].faceDown = false;
-        if (blind.id === "bl_needle") this.handsLeft += blind.handsSub;
-        if (blind.id === "bl_final_bell") {
-            this.forcedCard = null;
-            for (let i = 0; i < this.hand.length; i++) this.hand[i].forcedSelection = false;
-        }
-        if (blind.id === "bl_manacle") {
-            this.handSize += 1;
-            if (this.deck.length > 0) {
-                const card = this.deck.pop();
-                if (card) {
-                    card.selected = false;
-                    this.hand.push(card);
-                    sortCards(this.hand, this.handSort);
-                }
-            }
-        }
-        [this.deck, this.hand, this.discardPile].forEach((arr) => {
-            for (let i = 0; i < arr.length; i++) arr[i].debuff = !!arr[i].permaDebuff;
-        });
-        if (blind.proto.isBoss && this.chips >= blind.chips && this.state === "PLAYING") {
-            this.endRound();
-        }
-    }
-    skipBlind() {
-        if (this.state !== "BLIND_SELECT") return { ok: false, error: "Wrong state" };
-        if (this.blindOnDeck === "Boss") return { ok: false, error: "Cannot skip Boss" };
-        this.skips += 1;
-        const stage = this.blindOnDeck;
-        const key = stage === "Small" ? this.blindTagSmall : this.blindTagBig;
-        const orbital = key === "tag_orbital" ? this.orbitalChoice(stage) : null;
-        addTag(this, key, orbital);
-        if (stage === "Small") {
-            this.smallSkipped = true;
-            this.blindOnDeck = "Big";
-        } else {
-            this.bigSkipped = true;
-            this.blindOnDeck = "Boss";
-        }
-        applyTags(this, "Immediate");
-        applyNewBlindChoiceTags(this);
-        return { ok: true };
     }
     canRerollBoss() {
         return (
@@ -5885,14 +6331,6 @@ class BalatroRun {
             this.dollars - this.bankruptAt - 10 >= 0 &&
             (!!this.usedVouchers["v_retcon"] || (!!this.usedVouchers["v_directors_cut"] && !this.bossRerolled))
         );
-    }
-    rerollBoss() {
-        if (!this.canRerollBoss()) return { ok: false, error: "Cannot reroll boss" };
-        this.bossRerolled = true;
-        this.dollars -= 10;
-        this.bossChoice = getNewBoss(this.rng, this.bossesUsed, this.ante, WIN_ANTE, this.bannedKeys);
-        applyNewBlindChoiceTags(this);
-        return { ok: true };
     }
     sortHand(mode) {
         this.handSort = mode;
@@ -5911,445 +6349,71 @@ class BalatroRun {
         this.jokers.splice(to, 0, j);
         return true;
     }
+    jokerPassivesOn(j) {
+        jokerPassivesOnImpl(this, j);
+    }
+    jokerPassivesOff(j) {
+        jokerPassivesOffImpl(this, j);
+    }
+    setJokerDebuffed(idx, debuff) {
+        setJokerDebuffedImpl(this, idx, debuff);
+    }
+    jokerSellingCardPass() {
+        jokerSellingCardPassImpl(this);
+    }
+    validResetCards() {
+        return validResetCardsImpl(this);
+    }
+    resetIdolCard() {
+        resetIdolCardImpl(this);
+    }
+    resetMailRank() {
+        resetMailRankImpl(this);
+    }
+    resetAncientCard() {
+        resetAncientCardImpl(this);
+    }
+    resetCastleCard() {
+        resetCastleCardImpl(this);
+    }
+    jokerEnv(inPlay) {
+        return jokerEnvImpl(this, inPlay);
+    }
+    applyJokerOutbox(out) {
+        applyJokerOutboxImpl(this, out);
+    }
+    selectBlind() {
+        return selectBlindImpl(this);
+    }
+    drawToHand() {
+        drawToHandImpl(this);
+    }
+    disableBoss() {
+        disableBossImpl(this);
+    }
+    skipBlind() {
+        return skipBlindImpl(this);
+    }
+    rerollBoss() {
+        return rerollBossImpl(this);
+    }
     previewSelectedHand() {
-        const sel = this.hand.filter((c) => c.selected);
-        if (sel.length === 0) return null;
-        const info = getPokerHandInfo(sel, this.liveEvalMods());
-        const row = this.hands[info.handType];
-        return {
-            handType: info.handType,
-            level: row.level,
-            chips: row.chips,
-            mult: row.mult,
-            scoring: info.scoring,
-        };
+        return previewSelectedHandImpl(this);
     }
     playSelectedHand() {
-        if (this.state !== "PLAYING") return { ok: false, error: "Wrong state" };
-        const indices = [];
-        for (let i = 0; i < this.hand.length; i++) {
-            if (this.hand[i].selected) indices.push(i);
-        }
-        if (indices.length === 0 || indices.length > 5) return { ok: false, error: "Select 1-5 cards" };
-        if (this.forcedCard) {
-            const fi = this.hand.findIndex((c) => c.sortId === this.forcedCard);
-            if (fi !== -1 && indices.indexOf(fi) === -1) return { ok: false, error: "Forced card must be played" };
-        }
-        const play = [];
-        for (let i = indices.length - 1; i >= 0; i--) {
-            const c = this.hand.splice(indices[i], 1)[0];
-            c.faceDown = false;
-            c.selected = false;
-            c.forcedSelection = false;
-            play.unshift(c);
-        }
-        const blind = this.activeBlind;
-        if (blind && !blind.disabled) {
-            if (blind.id === "bl_hook") {
-                blind.triggered = true;
-                let candidates = this.hand.map((c) => c.sortId);
-                const picked = [];
-                for (let k = 0; k < 2; k++) {
-                    if (this.hand.length > k && candidates.length > 0) {
-                        const sorted = candidates.slice().sort((a, b) => a - b);
-                        const sid = sorted[elementIndex(this.rng, "hook", sorted.length)];
-                        candidates = candidates.filter((s) => s !== sid);
-                        picked.push(sid);
-                    }
-                }
-                if (picked.length > 0) {
-                    const hooked = [];
-                    for (let i = this.hand.length - 1; i >= 0; i--) {
-                        if (picked.indexOf(this.hand[i].sortId) !== -1) {
-                            hooked.unshift(this.hand.splice(i, 1)[0]);
-                        }
-                    }
-                    this.discardCardsInternal(hooked, true);
-                }
-            } else if (blind.id === "bl_tooth") {
-                blind.triggered = true;
-                this.dollars -= play.length;
-            } else if (blind.id === "bl_fish") {
-                blind.prepped = true;
-            } else if (blind.id === "bl_final_heart" && this.jokers.length > 0) {
-                blind.prepped = true;
-            }
-        }
-        this.handsLeft -= 1;
-        const env = this.jokerEnv(play);
-        const out = {
-            events: [],
-            dollarBuffer: 0,
-            jokerBuffer: 0,
-            consumableBuffer: 0,
-            sortIdsUsed: 0,
-            playingCardsDelta: 0,
-        };
-        const dollarsRef = { value: this.dollars };
-        const result = evaluatePlay({
-            play,
-            held: this.hand,
-            jokers: this.jokers,
-            handsTable: this.hands,
-            rng: this.rng,
-            blind: this.activeBlind,
-            mostPlayed: this.mostPlayedHand,
-            dollarsRef,
-            mods: this.liveEvalMods(),
-            probNormal: this.probNormal,
-            balance: !!this.deckDef.config.plasma,
-            chipsDollarCap: !!(this.challengeRules && this.challengeRules.chipsDollarCap),
-            env,
-            out,
-        });
-        this.dollars = dollarsRef.value;
-        this.applyJokerOutbox(out);
-        this.chips += result.score;
-        this.lastHandPlayed = result.handType;
-        this.handsPlayedRound += 1;
-        this.handsPlayedTotal += 1;
-        for (let i = 0; i < play.length; i++) {
-            if (play[i].suit === "Hearts" && play[i].enhancement !== "m_stone") {
-                this.heartsPlayedThisRound += 1;
-            }
-            if (this.challengeRules && this.challengeRules.debuffPlayedCards) {
-                play[i].permaDebuff = true;
-                play[i].debuff = true;
-            }
-        }
-        for (let i = play.length - 1; i >= 0; i--) {
-            if (result.destroyed.indexOf(i) !== -1) {
-                this.destroyedCards.push(play[i]);
-            } else {
-                play[i].playedThisAnte = true;
-                this.discardPile.push(play[i]);
-            }
-        }
-        this.lastPlay = Object.assign({}, result, { playedCards: play });
-        this.emitEvent("play_hand", {
-            result: this.lastPlay,
-            playedCards: play,
-            handsLeft: this.handsLeft,
-            discardsUsed: this.discardsUsedRound,
-        });
-        const wonBlind = this.activeBlind && this.chips >= this.activeBlind.chips;
-        if (wonBlind || this.handsLeft <= 0) {
-            this.endRound();
-        } else {
-            this.drawToHand();
-        }
-        return { ok: true, result: this.lastPlay };
+        return playSelectedHandImpl(this);
     }
     discardSelectedCards() {
-        if (this.state !== "PLAYING") return { ok: false, error: "Wrong state" };
-        if (this.discardsLeft <= 0) return { ok: false, error: "No discards left" };
-        const indices = [];
-        for (let i = 0; i < this.hand.length; i++) {
-            if (this.hand[i].selected) indices.push(i);
-        }
-        if (indices.length === 0 || indices.length > 5) return { ok: false, error: "Select 1-5 cards" };
-        if (this.forcedCard) {
-            const fi = this.hand.findIndex((c) => c.sortId === this.forcedCard);
-            if (fi !== -1 && indices.indexOf(fi) === -1) return { ok: false, error: "Forced card must be included" };
-        }
-        const dCost = (this.challengeRules && this.challengeRules.discardCost) || 0;
-        if (dCost > 0 && !this.affordable(dCost)) {
-            return { ok: false, error: "Not enough money" };
-        }
-        if (dCost > 0) {
-            this.dollars -= dCost;
-        }
-        const cards = [];
-        for (let i = indices.length - 1; i >= 0; i--) {
-            const c = this.hand.splice(indices[i], 1)[0];
-            c.selected = false;
-            c.forcedSelection = false;
-            cards.unshift(c);
-        }
-        this.discardsLeft -= 1;
-        const prevDollars = this.dollars;
-        this.discardCardsInternal(cards, false);
-        const earnedDollars = this.dollars - prevDollars;
-        this.discardsUsedRound += 1;
-        this.emitEvent("discard", { discardedCards: cards, earnedDollars });
-        this.drawToHand();
-        return { ok: true, discardedCards: cards, earnedDollars };
+        return discardSelectedCardsImpl(this);
     }
     discardCardsInternal(cards, hook) {
-        const env = this.jokerEnv();
-        const mods = this.liveEvalMods();
-        const out = {
-            events: [],
-            dollarBuffer: 0,
-            jokerBuffer: 0,
-            consumableBuffer: 0,
-            sortIdsUsed: 0,
-            playingCardsDelta: 0,
-        };
-        const dollarsRef = { value: this.dollars };
-        runPreDiscardHooks(this.jokers, cards, hook, this.hands, mods, env, (sel, m) => {
-            const info = getPokerHandInfo(sel, m);
-            levelUpHand(this.hands, info.handType, 1);
-        });
-        let purpleTriggers = 0;
-        const destroyedNow = [];
-        for (let i = 0; i < cards.length; i++) {
-            const card = cards[i];
-            if (
-                card.seal === "Purple" &&
-                !card.debuff &&
-                this.consumables.length + purpleTriggers < this.consumableSlots
-            ) {
-                purpleTriggers++;
-            }
-            const removed = runOnDiscardCardHooks(this.jokers, card, cards, env, out, dollarsRef);
-            if (removed) {
-                destroyedNow.push(card);
-                this.destroyedCards.push(card);
-            } else {
-                card.faceDown = false;
-                this.discardPile.push(card);
-            }
-        }
-        if (destroyedNow.length > 0) runOnCardsDestroyedHooks(this.jokers, destroyedNow);
-        this.dollars = dollarsRef.value;
-        this.applyJokerOutbox(out);
-        for (let i = 0; i < purpleTriggers; i++) {
-            const key = createConsumableKey(this, "Tarot", "8ba", false);
-            this.addConsumable(key);
-        }
+        discardCardsInternalImpl(this, cards, hook);
     }
     endRound() {
-        let gameOver = !!(this.activeBlind && this.chips - this.activeBlind.chips < 0);
-        const env = this.jokerEnv();
-        const out = {
-            events: [],
-            dollarBuffer: 0,
-            jokerBuffer: 0,
-            consumableBuffer: 0,
-            sortIdsUsed: 0,
-            playingCardsDelta: 0,
-        };
-        const saved = runEndOfRoundJokerHooks(this.jokers, this.hands, gameOver, env, out, this.rng);
-        for (let i = 0; i < this.jokers.length; i++) {
-            if (this.jokers[i].rental) this.dollars -= RENTAL_RATE;
-            const pt = this.jokers[i].perishTally;
-            if (pt === 1) {
-                this.jokers[i].perishTally = 0;
-                this.setJokerDebuffed(i, true);
-            } else if (pt !== null && pt > 1) {
-                this.jokers[i].perishTally = pt - 1;
-            }
-        }
-        this.applyJokerOutbox(out);
-        if (saved) gameOver = false;
-        if (gameOver) {
-            this.state = "GAME_OVER";
-            this.emitEvent("game_over", {});
-            return;
-        }
-        this.unusedDiscards += this.discardsLeft;
-        const blind = this.activeBlind;
-        if (!blind) return;
-        const blindProto = blind.proto;
-        const blindDisabled = blind.disabled;
-        const defeatedAnte = this.ante;
-        if (this.ante === WIN_ANTE && blindProto.isBoss && !this.endless) {
-            this.won = true;
-        }
-        if (blindProto.isBoss) {
-            const drawnMost = mostPlayedPokerHand(this.hands);
-            this.mostPlayedHand = this.rng.picks
-                ? this.rng.picks.decide({ kind: "ox_most_played", ante: this.ante }, drawnMost, null)
-                : drawnMost;
-        }
-        if (blindProto.isBoss && this.challengeRules) {
-            if (this.challengeRules.setEternalAnte === defeatedAnte) {
-                for (let i = 0; i < this.jokers.length; i++) {
-                    this.jokers[i].eternal = true;
-                    this.jokers[i].perishTally = null;
-                }
-            }
-            if (this.challengeRules.setJokerSlotsAnte === defeatedAnte) {
-                let negCount = 0;
-                for (let i = 0; i < this.jokers.length; i++) {
-                    if (this.jokers[i].edition === "negative") negCount++;
-                }
-                this.jokerSlots = negCount;
-            }
-        }
-        let planetTriggers = 0;
-        for (let i = 0; i < this.hand.length; i++) {
-            const card = this.hand[i];
-            let total = 1;
-            let rep = 0;
-            while (rep < total) {
-                let hDollars = 0;
-                let blueFired = false;
-                if (!card.debuff) {
-                    if (card.enhancement === "m_gold") hDollars = 3;
-                    if (card.seal === "Blue" && this.consumables.length + planetTriggers < this.consumableSlots) {
-                        planetTriggers++;
-                        blueFired = true;
-                    }
-                }
-                if (rep === 0) {
-                    const has = hDollars > 0 || blueFired;
-                    if (card.seal === "Red" && !card.debuff && has) total += 1;
-                    if (has) {
-                        for (let m = 0; m < this.jokers.length; m++) {
-                            const r = resolveEffectiveJoker(this.jokers, m);
-                            if (r && this.jokers[r.idx].id === "j_mime") total += 1;
-                        }
-                    }
-                }
-                this.dollars += hDollars;
-                rep++;
-            }
-        }
-        const jokerDollars = getJokerDollarBonus(this.jokers, this.jokerEnv());
-        if (this.lastHandPlayed) {
-            for (let i = 0; i < planetTriggers; i++) {
-                this.addConsumable(planetForHand(this.lastHandPlayed));
-            }
-        }
-        const blindDollars = this.chips >= blind.chips ? this.blindReward(blindProto) : 0;
-        const handsBonus =
-            this.handsLeft > 0 && !(this.challengeRules && this.challengeRules.noExtraHandMoney)
-                ? this.handsLeft * this.moneyPerHand
-                : 0;
-        const discardsBonus =
-            this.discardsLeft > 0 && this.moneyPerDiscard !== 0 ? this.discardsLeft * this.moneyPerDiscard : 0;
-        let investmentDollars = 0;
-        if (this.lastBlindBoss) {
-            const keptTags = [];
-            for (let i = 0; i < this.tags.length; i++) {
-                if (this.tags[i].id === "tag_investment") investmentDollars += 25;
-                else keptTags.push(this.tags[i]);
-            }
-            this.tags = keptTags;
-        }
-        const anaglyphTag = !!this.deckDef.config.anaglyph && this.lastBlindBoss;
-        let interestDollars = 0;
-        if (this.dollars >= 5 && !this.noInterest) {
-            interestDollars =
-                this.interestAmount * Math.min(Math.floor(this.dollars / 5), Math.floor(this.interestCap / 5));
-        }
-        const totalCashout =
-            blindDollars + handsBonus + discardsBonus + jokerDollars + investmentDollars + interestDollars;
-        this.pendingCashout = totalCashout;
-        this.evalBreakdown = {
-            blindProto,
-            blindDollars,
-            handsLeft: this.handsLeft,
-            handsBonus,
-            discardsLeft: this.discardsLeft,
-            discardsBonus,
-            jokerDollars,
-            investmentDollars,
-            interestDollars,
-            totalCashout,
-        };
-        if (anaglyphTag) addTag(this, "tag_double", null);
-        if (blindProto.id === "bl_manacle" && !blindDisabled) this.handSize += 1;
-        [this.deck, this.hand, this.discardPile].forEach((arr) => {
-            for (let i = 0; i < arr.length; i++) arr[i].debuff = !!arr[i].permaDebuff;
-        });
-        while (this.hand.length > 0) {
-            const c = this.hand.shift();
-            if (c) {
-                c.faceDown = false;
-                c.selected = false;
-                this.discardPile.push(c);
-            }
-        }
-        if (blindProto.isBoss) {
-            this.ante += 1;
-            this.currentVoucher = nextVoucherKey(this, false);
-            [this.deck, this.discardPile].forEach((arr) => {
-                for (let i = 0; i < arr.length; i++) arr[i].playedThisAnte = false;
-            });
-        }
-        const returned = this.discardPile.splice(0, this.discardPile.length);
-        this.deck = returned.concat(this.deck);
-        if (this.tempHandsize) {
-            this.handSize -= this.tempHandsize;
-            this.tempHandsize = null;
-        }
-        if (this.tempRerollCost !== null) {
-            this.tempRerollCost = null;
-            calculateRerollCost(this, true);
-        }
-        this.resetIdolCard();
-        this.resetMailRank();
-        this.resetAncientCard();
-        this.resetCastleCard();
-        for (let i = 0; i < this.jokers.length; i++) {
-            this.jokers[i].flipped = false;
-            this.setJokerDebuffed(i, false);
-        }
-        this.forcedCard = null;
-        this.state = "ROUND_EVAL";
-        this.emitEvent("round_win", {
-            blindProto,
-            round: this.round,
-            handsPlayedRound: this.handsPlayedRound,
-            discardsUsedRound: this.discardsUsedRound,
-            lastHandPlayed: this.lastHandPlayed,
-            defeatedAnte,
-        });
-        if (blindProto.isBoss) {
-            this.emitEvent("ante_up", { ante: this.ante });
-        }
-        if (this.won && blindProto.isBoss && this.ante === WIN_ANTE + 1 && !this.endless) {
-            this.emitEvent("win", {
-                deckKey: this.deckKey,
-                stakeLevel: this.stakeLevel,
-                challengeId: this.challengeId,
-                seeded: this.seeded,
-                round: this.round,
-                handsPlayedTotal: this.handsPlayedTotal,
-                everHadFiveOrMoreJokers: this.everHadFiveOrMoreJokers,
-            });
-        }
+        endRoundImpl(this);
     }
     cashOut() {
-        if (this.state !== "ROUND_EVAL") return { ok: false, error: "Wrong state" };
-        this.rng.pseudoshuffle(this.deck, "cashout" + this.ante);
-        this.discardsLeft = Math.max(0, this.roundResetsDiscards);
-        this.handsLeft = Math.max(1, this.roundResetsHands);
-        this.shopFree = false;
-        this.shopD6ed = false;
-        this.dollars += this.pendingCashout;
-        this.pendingCashout = 0;
-        this.chips = 0;
-        const wasBoss = !!(this.activeBlind && this.activeBlind.proto.isBoss);
-        if (this.activeBlind) {
-            if (this.activeBlind.id === "bl_small") this.smallDefeated = true;
-            else if (this.activeBlind.id === "bl_big") this.bigDefeated = true;
-        }
-        this.activeBlind = null;
-        if (wasBoss) {
-            this.blindAnte = this.ante;
-            this.blindTagSmall = nextTagKey(this);
-            this.blindTagBig = nextTagKey(this);
-            this.smallDefeated = false;
-            this.bigDefeated = false;
-            this.smallSkipped = false;
-            this.bigSkipped = false;
-            this.bossChoice = getNewBoss(this.rng, this.bossesUsed, this.ante, WIN_ANTE, this.bannedKeys);
-            this.bossRerolled = false;
-        }
-        if (!this.smallDefeated && !this.smallSkipped) this.blindOnDeck = "Small";
-        else if (!this.bigDefeated && !this.bigSkipped) this.blindOnDeck = "Big";
-        else this.blindOnDeck = "Boss";
-        if (this.won && !this.endless) {
-            this.state = "WON";
-        } else {
-            this.state = "SHOP";
-            generateShop(this);
-        }
-        return { ok: true };
+        return cashOutImpl(this);
     }
     enterEndlessMode() {
         if (this.state !== "WON") return { ok: false, error: "Wrong state" };
