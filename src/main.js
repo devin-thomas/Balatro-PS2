@@ -35,12 +35,7 @@ function utf8Bytes(str) {
         } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
             const c2 = str.charCodeAt(++i);
             const cp = 0x10000 + (((c & 0x3ff) << 10) | (c2 & 0x3ff));
-            out.push(
-                0xf0 | (cp >> 18),
-                0x80 | ((cp >> 12) & 0x3f),
-                0x80 | ((cp >> 6) & 0x3f),
-                0x80 | (cp & 0x3f)
-            );
+            out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
         } else {
             out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
         }
@@ -279,19 +274,19 @@ const SUIT_KEY = {
     Diamonds: "D",
 };
 const RANKS_INFO = [
-    { id: 2,  value: "2",     label: "2",  nominal: 2,  faceNominal: 0.0, col: 0,  isFace: false, key: "2" },
-    { id: 3,  value: "3",     label: "3",  nominal: 3,  faceNominal: 0.0, col: 1,  isFace: false, key: "3" },
-    { id: 4,  value: "4",     label: "4",  nominal: 4,  faceNominal: 0.0, col: 2,  isFace: false, key: "4" },
-    { id: 5,  value: "5",     label: "5",  nominal: 5,  faceNominal: 0.0, col: 3,  isFace: false, key: "5" },
-    { id: 6,  value: "6",     label: "6",  nominal: 6,  faceNominal: 0.0, col: 4,  isFace: false, key: "6" },
-    { id: 7,  value: "7",     label: "7",  nominal: 7,  faceNominal: 0.0, col: 5,  isFace: false, key: "7" },
-    { id: 8,  value: "8",     label: "8",  nominal: 8,  faceNominal: 0.0, col: 6,  isFace: false, key: "8" },
-    { id: 9,  value: "9",     label: "9",  nominal: 9,  faceNominal: 0.0, col: 7,  isFace: false, key: "9" },
-    { id: 10, value: "10",    label: "10", nominal: 10, faceNominal: 0.0, col: 8,  isFace: false, key: "T" },
-    { id: 11, value: "Jack",  label: "J",  nominal: 10, faceNominal: 0.1, col: 9,  isFace: true,  key: "J" },
-    { id: 12, value: "Queen", label: "Q",  nominal: 10, faceNominal: 0.2, col: 10, isFace: true,  key: "Q" },
-    { id: 13, value: "King",  label: "K",  nominal: 10, faceNominal: 0.3, col: 11, isFace: true,  key: "K" },
-    { id: 14, value: "Ace",   label: "A",  nominal: 11, faceNominal: 0.4, col: 12, isFace: false, key: "A" },
+    { id: 2, value: "2", label: "2", nominal: 2, faceNominal: 0.0, col: 0, isFace: false, key: "2" },
+    { id: 3, value: "3", label: "3", nominal: 3, faceNominal: 0.0, col: 1, isFace: false, key: "3" },
+    { id: 4, value: "4", label: "4", nominal: 4, faceNominal: 0.0, col: 2, isFace: false, key: "4" },
+    { id: 5, value: "5", label: "5", nominal: 5, faceNominal: 0.0, col: 3, isFace: false, key: "5" },
+    { id: 6, value: "6", label: "6", nominal: 6, faceNominal: 0.0, col: 4, isFace: false, key: "6" },
+    { id: 7, value: "7", label: "7", nominal: 7, faceNominal: 0.0, col: 5, isFace: false, key: "7" },
+    { id: 8, value: "8", label: "8", nominal: 8, faceNominal: 0.0, col: 6, isFace: false, key: "8" },
+    { id: 9, value: "9", label: "9", nominal: 9, faceNominal: 0.0, col: 7, isFace: false, key: "9" },
+    { id: 10, value: "10", label: "10", nominal: 10, faceNominal: 0.0, col: 8, isFace: false, key: "T" },
+    { id: 11, value: "Jack", label: "J", nominal: 10, faceNominal: 0.1, col: 9, isFace: true, key: "J" },
+    { id: 12, value: "Queen", label: "Q", nominal: 10, faceNominal: 0.2, col: 10, isFace: true, key: "Q" },
+    { id: 13, value: "King", label: "K", nominal: 10, faceNominal: 0.3, col: 11, isFace: true, key: "K" },
+    { id: 14, value: "Ace", label: "A", nominal: 11, faceNominal: 0.4, col: 12, isFace: false, key: "A" },
 ];
 const RANK_BY_ID = Object.create(null);
 for (let i = 0; i < RANKS_INFO.length; i++) {
@@ -322,8 +317,8 @@ function makeCard(rankId, suit, sortId, opts) {
         origSuit: o.origSuit || null,
         row: SUIT_ROW[suit],
         enhancement: o.enhancement || null, // m_bonus, m_mult, m_wild, m_glass, m_steel, m_stone, m_gold, m_lucky
-        edition: o.edition || null,         // foil, holo, polychrome
-        seal: o.seal || null,               // Gold, Red, Blue, Purple
+        edition: o.edition || null, // foil, holo, polychrome
+        seal: o.seal || null, // Gold, Red, Blue, Purple
         permaBonus: o.permaBonus || 0,
         debuff: false,
         faceDown: false,
@@ -400,12 +395,7 @@ function cardGetNominal(card, suitMod) {
     let mult = suitMod ? 1000.0 : 1.0;
     if (card.enhancement === "m_stone") mult = -1000.0;
     const orig = card.origSuit || card.suit;
-    return (
-        card.nominal +
-        SUIT_NOMINAL[card.suit] * mult +
-        SUIT_NOMINAL_ORIG[orig] * 0.0001 * mult +
-        card.faceNominal
-    );
+    return card.nominal + SUIT_NOMINAL[card.suit] * mult + SUIT_NOMINAL_ORIG[orig] * 0.0001 * mult + card.faceNominal;
 }
 function sortCards(cards, mode) {
     const suitMod = mode === "suit";
@@ -445,18 +435,18 @@ const HANDS_PAIRS_ORDER = [
     "Four of a Kind",
 ];
 const HAND_BASE_VALUES = {
-    "Flush Five":      { chips: 160, mult: 16, lChips: 50, lMult: 3, secret: true },
-    "Flush House":     { chips: 140, mult: 14, lChips: 40, lMult: 4, secret: true },
-    "Five of a Kind":  { chips: 120, mult: 12, lChips: 35, lMult: 3, secret: true },
-    "Straight Flush":  { chips: 100, mult: 8,  lChips: 40, lMult: 4, secret: false },
-    "Four of a Kind":  { chips: 60,  mult: 7,  lChips: 30, lMult: 3, secret: false },
-    "Full House":      { chips: 40,  mult: 4,  lChips: 25, lMult: 2, secret: false },
-    "Flush":           { chips: 35,  mult: 4,  lChips: 15, lMult: 2, secret: false },
-    "Straight":        { chips: 30,  mult: 4,  lChips: 30, lMult: 3, secret: false },
-    "Three of a Kind": { chips: 30,  mult: 3,  lChips: 20, lMult: 2, secret: false },
-    "Two Pair":        { chips: 20,  mult: 2,  lChips: 20, lMult: 1, secret: false },
-    "Pair":            { chips: 10,  mult: 2,  lChips: 15, lMult: 1, secret: false },
-    "High Card":       { chips: 5,   mult: 1,  lChips: 10, lMult: 1, secret: false },
+    "Flush Five": { chips: 160, mult: 16, lChips: 50, lMult: 3, secret: true },
+    "Flush House": { chips: 140, mult: 14, lChips: 40, lMult: 4, secret: true },
+    "Five of a Kind": { chips: 120, mult: 12, lChips: 35, lMult: 3, secret: true },
+    "Straight Flush": { chips: 100, mult: 8, lChips: 40, lMult: 4, secret: false },
+    "Four of a Kind": { chips: 60, mult: 7, lChips: 30, lMult: 3, secret: false },
+    "Full House": { chips: 40, mult: 4, lChips: 25, lMult: 2, secret: false },
+    Flush: { chips: 35, mult: 4, lChips: 15, lMult: 2, secret: false },
+    Straight: { chips: 30, mult: 4, lChips: 30, lMult: 3, secret: false },
+    "Three of a Kind": { chips: 30, mult: 3, lChips: 20, lMult: 2, secret: false },
+    "Two Pair": { chips: 20, mult: 2, lChips: 20, lMult: 1, secret: false },
+    Pair: { chips: 10, mult: 2, lChips: 15, lMult: 1, secret: false },
+    "High Card": { chips: 5, mult: 1, lChips: 10, lMult: 1, secret: false },
 };
 function createHandsTable() {
     const tbl = Object.create(null);
@@ -513,7 +503,7 @@ function getStakeModifiers(stakeLevel) {
     return {
         level: lv,
         noSmallBlindReward: lv >= 2,
-        scaling: lv >= 6 ? 3 : (lv >= 3 ? 2 : 1),
+        scaling: lv >= 6 ? 3 : lv >= 3 ? 2 : 1,
         eternalsInShop: lv >= 4,
         discardsPenalty: lv >= 5 ? 1 : 0,
         perishablesInShop: lv >= 7,
@@ -627,7 +617,7 @@ function buildDeck(params, rng) {
 }
 
 // ---- src/engine/blinds.js ----
-const BOSS_DEFS = BLIND_DEFS.filter(b => b.isBoss);
+const BOSS_DEFS = BLIND_DEFS.filter((b) => b.isBoss);
 function getNewBoss(rng, bossesUsed, ante, winAnte, bannedKeys) {
     const w = winAnte || 8;
     const anteClamped = Math.max(1, ante);
@@ -648,7 +638,7 @@ function getNewBoss(rng, bossesUsed, ante, winAnte, bannedKeys) {
         const u = bossesUsed[eligible[i]] || 0;
         if (u < minUse) minUse = u;
     }
-    const filtered = eligible.filter(k => (bossesUsed[k] || 0) <= minUse);
+    const filtered = eligible.filter((k) => (bossesUsed[k] || 0) <= minUse);
     filtered.sort();
     const idx = rng.randomRange("boss", 1, filtered.length) - 1;
     const chosen = filtered[idx];
@@ -971,7 +961,7 @@ function editionExtraCost(edition) {
 }
 function itemBuyCost(baseCost, edition, discountPercent, couponed) {
     if (couponed) return 0;
-    const raw = (baseCost + editionExtraCost(edition) + 0.5) * (100 - (discountPercent || 0)) / 100.0;
+    const raw = ((baseCost + editionExtraCost(edition) + 0.5) * (100 - (discountPercent || 0))) / 100.0;
     return Math.max(1, Math.floor(raw));
 }
 function itemSellCost(baseCost, edition, discountPercent, extraValue) {
@@ -1032,11 +1022,20 @@ function rollToDoHand(rng, handsTable, oldHand) {
     }
 }
 const JOKER_TYPED_HAND = {
-    j_jolly: "Pair", j_sly: "Pair", j_duo: "Pair",
-    j_zany: "Three of a Kind", j_wily: "Three of a Kind", j_trio: "Three of a Kind",
-    j_mad: "Two Pair", j_clever: "Two Pair",
-    j_crazy: "Straight", j_devious: "Straight", j_order: "Straight",
-    j_droll: "Flush", j_crafty: "Flush", j_tribe: "Flush",
+    j_jolly: "Pair",
+    j_sly: "Pair",
+    j_duo: "Pair",
+    j_zany: "Three of a Kind",
+    j_wily: "Three of a Kind",
+    j_trio: "Three of a Kind",
+    j_mad: "Two Pair",
+    j_clever: "Two Pair",
+    j_crazy: "Straight",
+    j_devious: "Straight",
+    j_order: "Straight",
+    j_droll: "Flush",
+    j_crafty: "Flush",
+    j_tribe: "Flush",
     j_family: "Four of a Kind",
 };
 const JOKER_T_MULT = { j_jolly: 8, j_zany: 12, j_mad: 10, j_crazy: 12, j_droll: 10 };
@@ -1087,13 +1086,17 @@ function runSettingBlindHooks(jokers, env, out, rng) {
             }
         } else if (target.id === "j_burglar" && !rootSliced) {
             out.events.push({ type: "burglar" });
-        } else if (target.id === "j_riff_raff" && !rootSliced && (jokers.length + out.jokerBuffer) < env.jokerSlots) {
+        } else if (target.id === "j_riff_raff" && !rootSliced && jokers.length + out.jokerBuffer < env.jokerSlots) {
             const count = Math.min(2, env.jokerSlots - (jokers.length + out.jokerBuffer));
             if (count > 0) {
                 out.jokerBuffer += count;
                 out.events.push({ type: "create_jokers", count });
             }
-        } else if (target.id === "j_cartomancer" && !rootSliced && (env.consumablesLen + out.consumableBuffer) < env.consumableSlots) {
+        } else if (
+            target.id === "j_cartomancer" &&
+            !rootSliced &&
+            env.consumablesLen + out.consumableBuffer < env.consumableSlots
+        ) {
             out.consumableBuffer += 1;
             out.events.push({ type: "create_consumable", set: "Tarot", append: "car" });
         } else if (target.id === "j_ceremonial" && !bp) {
@@ -1176,7 +1179,7 @@ function runBeforeHandHooks(jokers, ctx, env, out, dollarsRef, rng, levelUpFn, r
             }
         } else if (j.id === "j_dna") {
             if (env.handsPlayedRound === 0 && ctx.fullHand.length === 1) {
-                const copy = cloneCardFreshCopy(ctx.fullHand[0], env.sortIdBase + (++out.sortIdsUsed));
+                const copy = cloneCardFreshCopy(ctx.fullHand[0], env.sortIdBase + ++out.sortIdsUsed);
                 out.playingCardsDelta += 1;
                 ctx.held.push(copy);
                 applyPlayingCardsAdded(jokers, 1);
@@ -1313,9 +1316,11 @@ function getOnScoringCardEffects(jokers, ctx, card, luckyTrigger, env, out, rng)
                 triggered = true;
             }
         } else if (j.id === "j_8_ball") {
-            if ((env.consumablesLen + out.consumableBuffer) < env.consumableSlots &&
+            if (
+                env.consumablesLen + out.consumableBuffer < env.consumableSlots &&
                 id === 8 &&
-                rng.random("8ball") < env.probNormal / 4.0) {
+                rng.random("8ball") < env.probNormal / 4.0
+            ) {
                 out.consumableBuffer += 1;
                 out.events.push({ type: "create_consumable", set: "Tarot", append: "8ba" });
                 triggered = true;
@@ -1445,11 +1450,24 @@ function liveJokerXMult(jokers, idx, env) {
         for (let i = 0; i < jokers.length; i++) {
             if (jokers[i].id === "j_stencil") stencils++;
         }
-        return (env.jokerSlots - jokers.length) + stencils;
+        return env.jokerSlots - jokers.length + stencils;
     }
     return j.state.xMult;
 }
-function singleJokerMain(j, ctx, handsTable, njokers, swash, liveX, smeared, blindTriggered, env, out, dollarsRef, rng) {
+function singleJokerMain(
+    j,
+    ctx,
+    handsTable,
+    njokers,
+    swash,
+    liveX,
+    smeared,
+    blindTriggered,
+    env,
+    out,
+    dollarsRef,
+    rng
+) {
     const eff = { multMod: 0, chipMod: 0, xMultMod: 0 };
     if (j.id === "j_loyalty_card") {
         const n = env.handsPlayedTotal - j.handsAtCreate;
@@ -1476,19 +1494,31 @@ function singleJokerMain(j, ctx, handsTable, njokers, swash, liveX, smeared, bli
         return eff;
     }
     if (j.id === "j_half") {
-        if (ctx.fullHand.length <= 3) { eff.multMod = 20; return eff; }
+        if (ctx.fullHand.length <= 3) {
+            eff.multMod = 20;
+            return eff;
+        }
     } else if (j.id === "j_abstract") {
         eff.multMod = 3 * njokers;
         return eff;
     } else if (j.id === "j_acrobat") {
-        if (env.handsLeft === 0) { eff.xMultMod = 3.0; return eff; }
+        if (env.handsLeft === 0) {
+            eff.xMultMod = 3.0;
+            return eff;
+        }
     } else if (j.id === "j_mystic_summit") {
-        if (env.discardsLeft === 0) { eff.multMod = 15; return eff; }
+        if (env.discardsLeft === 0) {
+            eff.multMod = 15;
+            return eff;
+        }
     } else if (j.id === "j_misprint") {
         eff.multMod = rng.randomRange("misprint", 0, 23);
         return eff;
     } else if (j.id === "j_banner") {
-        if (env.discardsLeft > 0) { eff.chipMod = 30 * env.discardsLeft; return eff; }
+        if (env.discardsLeft > 0) {
+            eff.chipMod = 30 * env.discardsLeft;
+            return eff;
+        }
     } else if (j.id === "j_stuntman") {
         eff.chipMod = 250;
         return eff;
@@ -1502,19 +1532,25 @@ function singleJokerMain(j, ctx, handsTable, njokers, swash, liveX, smeared, bli
         eff.multMod = handsTable[ctx.handType].played;
         return eff;
     } else if (j.id === "j_ceremonial") {
-        if (j.state.mult > 0) { eff.multMod = j.state.mult; return eff; }
+        if (j.state.mult > 0) {
+            eff.multMod = j.state.mult;
+            return eff;
+        }
     } else if (j.id === "j_vagabond") {
-        if ((env.consumablesLen + out.consumableBuffer) < env.consumableSlots && env.dollars <= 4) {
+        if (env.consumablesLen + out.consumableBuffer < env.consumableSlots && env.dollars <= 4) {
             out.consumableBuffer += 1;
             out.events.push({ type: "create_consumable", set: "Tarot", append: "vag" });
             return eff;
         }
     } else if (j.id === "j_superposition") {
-        if ((env.consumablesLen + out.consumableBuffer) < env.consumableSlots) {
+        if (env.consumablesLen + out.consumableBuffer < env.consumableSlots) {
             let hasAce = false;
             for (let k = 0; k < ctx.scoring.length; k++) {
                 const sc = ctx.fullHand[ctx.scoring[k]];
-                if (sc.enhancement !== "m_stone" && sc.rank === 14) { hasAce = true; break; }
+                if (sc.enhancement !== "m_stone" && sc.rank === 14) {
+                    hasAce = true;
+                    break;
+                }
             }
             if (hasAce && ctx.pokerHands.results["Straight"].length > 0) {
                 out.consumableBuffer += 1;
@@ -1523,8 +1559,10 @@ function singleJokerMain(j, ctx, handsTable, njokers, swash, liveX, smeared, bli
             }
         }
     } else if (j.id === "j_seance") {
-        if ((env.consumablesLen + out.consumableBuffer) < env.consumableSlots &&
-            ctx.pokerHands.results["Straight Flush"].length > 0) {
+        if (
+            env.consumablesLen + out.consumableBuffer < env.consumableSlots &&
+            ctx.pokerHands.results["Straight Flush"].length > 0
+        ) {
             out.consumableBuffer += 1;
             out.events.push({ type: "create_consumable", set: "Spectral", append: "sea" });
             return null;
@@ -1569,7 +1607,12 @@ function singleJokerMain(j, ctx, handsTable, njokers, swash, liveX, smeared, bli
                 }
             }
         }
-        const wildOrder = [[3, "Clubs"], [1, "Diamonds"], [2, "Spades"], [0, "Hearts"]];
+        const wildOrder = [
+            [3, "Clubs"],
+            [1, "Diamonds"],
+            [2, "Spades"],
+            [0, "Hearts"],
+        ];
         for (let k = 0; k < ctx.scoring.length; k++) {
             const c = ctx.fullHand[ctx.scoring[k]];
             if (c.enhancement === "m_wild") {
@@ -1590,25 +1633,46 @@ function singleJokerMain(j, ctx, handsTable, njokers, swash, liveX, smeared, bli
         eff.chipMod = j.state.chips;
         return eff;
     } else if (j.id === "j_castle") {
-        if (j.state.chips > 0) { eff.chipMod = j.state.chips; return eff; }
+        if (j.state.chips > 0) {
+            eff.chipMod = j.state.chips;
+            return eff;
+        }
     } else if (j.id === "j_blue_joker") {
-        if (env.deckLen > 0) { eff.chipMod = 2 * env.deckLen; return eff; }
+        if (env.deckLen > 0) {
+            eff.chipMod = 2 * env.deckLen;
+            return eff;
+        }
     } else if (j.id === "j_erosion") {
         const liveCards = env.playingCardsLen + out.playingCardsDelta;
         const missing = env.startingDeckSize - liveCards;
-        if (missing > 0) { eff.multMod = 4 * missing; return eff; }
+        if (missing > 0) {
+            eff.multMod = 4 * missing;
+            return eff;
+        }
     } else if (j.id === "j_square" || j.id === "j_runner" || j.id === "j_ice_cream") {
         eff.chipMod = j.state.chips;
         return eff;
     } else if (j.id === "j_stone") {
-        if (env.stoneTally > 0) { eff.chipMod = 25 * env.stoneTally; return eff; }
+        if (env.stoneTally > 0) {
+            eff.chipMod = 25 * env.stoneTally;
+            return eff;
+        }
     } else if (j.id === "j_steel_joker") {
-        if (env.steelTally > 0) { eff.xMultMod = 1.0 + 0.2 * env.steelTally; return eff; }
+        if (env.steelTally > 0) {
+            eff.xMultMod = 1.0 + 0.2 * env.steelTally;
+            return eff;
+        }
     } else if (j.id === "j_bull") {
         const total = env.dollars + out.dollarBuffer;
-        if (total > 0) { eff.chipMod = 2 * total; return eff; }
+        if (total > 0) {
+            eff.chipMod = 2 * total;
+            return eff;
+        }
     } else if (j.id === "j_drivers_license") {
-        if (env.driverTally >= 16) { eff.xMultMod = 3.0; return eff; }
+        if (env.driverTally >= 16) {
+            eff.xMultMod = 3.0;
+            return eff;
+        }
     } else if (j.id === "j_blackboard") {
         let allBlack = true;
         for (let k = 0; k < ctx.held.length; k++) {
@@ -1618,21 +1682,40 @@ function singleJokerMain(j, ctx, handsTable, njokers, swash, liveX, smeared, bli
                 break;
             }
         }
-        if (allBlack) { eff.xMultMod = 3.0; return eff; }
+        if (allBlack) {
+            eff.xMultMod = 3.0;
+            return eff;
+        }
     } else if (j.id === "j_stencil") {
-        if (env.jokerSlots - njokers > 0) { eff.xMultMod = liveX; return eff; }
+        if (env.jokerSlots - njokers > 0) {
+            eff.xMultMod = liveX;
+            return eff;
+        }
     } else if (j.id === "j_swashbuckler") {
-        if (swash > 0) { eff.multMod = swash; return eff; }
+        if (swash > 0) {
+            eff.multMod = swash;
+            return eff;
+        }
     } else if (j.id === "j_joker") {
         eff.multMod = 4;
         return eff;
     } else if (
-        j.id === "j_trousers" || j.id === "j_ride_the_bus" || j.id === "j_flash" ||
-        j.id === "j_popcorn" || j.id === "j_green_joker" || j.id === "j_red_card"
+        j.id === "j_trousers" ||
+        j.id === "j_ride_the_bus" ||
+        j.id === "j_flash" ||
+        j.id === "j_popcorn" ||
+        j.id === "j_green_joker" ||
+        j.id === "j_red_card"
     ) {
-        if (j.state.mult > 0) { eff.multMod = j.state.mult; return eff; }
+        if (j.state.mult > 0) {
+            eff.multMod = j.state.mult;
+            return eff;
+        }
     } else if (j.id === "j_fortune_teller") {
-        if (env.tarotsUsed > 0) { eff.multMod = env.tarotsUsed; return eff; }
+        if (env.tarotsUsed > 0) {
+            eff.multMod = env.tarotsUsed;
+            return eff;
+        }
     } else if (j.id === "j_gros_michel") {
         eff.multMod = 15;
         return eff;
@@ -1640,13 +1723,22 @@ function singleJokerMain(j, ctx, handsTable, njokers, swash, liveX, smeared, bli
         eff.xMultMod = 3.0;
         return eff;
     } else if (j.id === "j_card_sharp") {
-        if (handsTable[ctx.handType].playedThisRound > 1) { eff.xMultMod = 3.0; return eff; }
+        if (handsTable[ctx.handType].playedThisRound > 1) {
+            eff.xMultMod = 3.0;
+            return eff;
+        }
     } else if (j.id === "j_bootstraps") {
         const total = env.dollars + out.dollarBuffer;
         const steps = Math.floor(total / 5.0);
-        if (steps >= 1) { eff.multMod = 2 * steps; return eff; }
+        if (steps >= 1) {
+            eff.multMod = 2 * steps;
+            return eff;
+        }
     } else if (j.id === "j_caino") {
-        if (j.state.extra > 1.0) { eff.xMultMod = j.state.extra; return eff; }
+        if (j.state.extra > 1.0) {
+            eff.xMultMod = j.state.extra;
+            return eff;
+        }
     }
     return null;
 }
@@ -1655,13 +1747,27 @@ function runJokerAreaPhase(jokers, ctx, handsTable, blindTriggered, env, out, do
     const total = njokers + env.consumableKeys.length;
     const smeared = findJoker(jokers, "j_smeared");
     for (let i = 0; i < total; i++) {
-        const edition = (i < njokers && !jokers[i].debuffed) ? jokers[i].edition : null;
+        const edition = i < njokers && !jokers[i].debuffed ? jokers[i].edition : null;
         const edMods = editionScoringMods(edition);
         if (edMods.chips > 0) {
-            emitEvent({ kind: "joker_edition", joker: jokers[i], dChips: edMods.chips, dMult: 0, xMult: 0, label: "+" + edMods.chips });
+            emitEvent({
+                kind: "joker_edition",
+                joker: jokers[i],
+                dChips: edMods.chips,
+                dMult: 0,
+                xMult: 0,
+                label: "+" + edMods.chips,
+            });
         }
         if (edMods.mult > 0) {
-            emitEvent({ kind: "joker_edition", joker: jokers[i], dChips: 0, dMult: edMods.mult, xMult: 0, label: "+" + edMods.mult });
+            emitEvent({
+                kind: "joker_edition",
+                joker: jokers[i],
+                dChips: 0,
+                dMult: edMods.mult,
+                xMult: 0,
+                label: "+" + edMods.mult,
+            });
         }
         if (i < njokers) {
             const res = resolveEffectiveJoker(jokers, i);
@@ -1670,8 +1776,18 @@ function runJokerAreaPhase(jokers, ctx, handsTable, blindTriggered, env, out, do
                 const swash = swashbucklerMult(jokers, res.idx, env.discountPercent);
                 const liveX = liveJokerXMult(jokers, res.idx, env);
                 const eff = singleJokerMain(
-                    target, ctx, handsTable, njokers, swash, liveX, smeared,
-                    blindTriggered, env, out, dollarsRef, rng
+                    target,
+                    ctx,
+                    handsTable,
+                    njokers,
+                    swash,
+                    liveX,
+                    smeared,
+                    blindTriggered,
+                    env,
+                    out,
+                    dollarsRef,
+                    rng
                 );
                 if (eff && (eff.multMod !== 0 || eff.chipMod !== 0 || eff.xMultMod !== 0)) {
                     emitEvent({
@@ -1703,7 +1819,14 @@ function runJokerAreaPhase(jokers, ctx, handsTable, blindTriggered, env, out, do
             }
         }
         if (edMods.xMult > 0) {
-            emitEvent({ kind: "joker_edition", joker: jokers[i], dChips: 0, dMult: 0, xMult: edMods.xMult, label: "X" + edMods.xMult });
+            emitEvent({
+                kind: "joker_edition",
+                joker: jokers[i],
+                dChips: 0,
+                dMult: 0,
+                xMult: edMods.xMult,
+                label: "X" + edMods.xMult,
+            });
         }
     }
 }
@@ -1712,10 +1835,14 @@ function checkJokerDestroysCard(jokers, fullHand, env, out) {
         const res = resolveEffectiveJoker(jokers, i);
         if (!res || res.blueprint) continue;
         const j = jokers[res.idx];
-        if (j.id === "j_sixth_sense" && fullHand.length === 1 &&
-            fullHand[0].enhancement !== "m_stone" && fullHand[0].rank === 6 &&
-            env.handsPlayedRound === 0) {
-            if ((env.consumablesLen + out.consumableBuffer) < env.consumableSlots) {
+        if (
+            j.id === "j_sixth_sense" &&
+            fullHand.length === 1 &&
+            fullHand[0].enhancement !== "m_stone" &&
+            fullHand[0].rank === 6 &&
+            env.handsPlayedRound === 0
+        ) {
+            if (env.consumablesLen + out.consumableBuffer < env.consumableSlots) {
                 out.consumableBuffer += 1;
                 out.events.push({ type: "create_consumable", set: "Spectral", append: "sixth" });
             }
@@ -1870,7 +1997,7 @@ function runEndOfRoundJokerHooks(jokers, handsTable, gameOver, env, out, rng) {
                 out.events.push({ type: "destroy_joker", sortId: j.sortId });
             }
         } else if (j.id === "j_mr_bones") {
-            if (go && env.blindChips > 0 && (env.gameChips / env.blindChips) >= 0.25) {
+            if (go && env.blindChips > 0 && env.gameChips / env.blindChips >= 0.25) {
                 out.events.push({ type: "destroy_joker", sortId: j.sortId });
                 go = false;
                 savedAny = true;
@@ -1901,7 +2028,7 @@ function getJokerDynamicHint(j, run) {
     if (j.id === "j_stencil" && run) {
         let st = 0;
         for (let i = 0; i < run.jokers.length; i++) if (run.jokers[i].id === "j_stencil") st++;
-        const x = Math.max(1, (run.jokerSlots - run.jokers.length) + st);
+        const x = Math.max(1, run.jokerSlots - run.jokers.length + st);
         return "X" + x + " Mult";
     }
     if (j.id === "j_throwback" && run) return "X" + (1 + run.skips * 0.25).toFixed(2) + " Mult";
@@ -2184,7 +2311,7 @@ function evaluatePlay(ctx) {
             }
         }
         if (destroyed.length > 0) {
-            const dCards = destroyed.map(i => play[i]);
+            const dCards = destroyed.map((i) => play[i]);
             runOnCardsDestroyedHooks(jokers, dCards);
         }
     } else {
@@ -2297,9 +2424,10 @@ function getCurrentPool(run, spec) {
         if (legendary) {
             r = 4;
         } else {
-            const poll = (spec.rarity !== null && spec.rarity !== undefined)
-                ? spec.rarity
-                : run.rng.random("rarity" + run.ante + (spec.append || ""));
+            const poll =
+                spec.rarity !== null && spec.rarity !== undefined
+                    ? spec.rarity
+                    : run.rng.random("rarity" + run.ante + (spec.append || ""));
             if (poll > 0.95) r = 3;
             else if (poll > 0.7) r = 2;
             else r = 1;
@@ -2317,7 +2445,7 @@ function getCurrentPool(run, spec) {
             if (m.yesPoolFlag && !run.poolFlags[m.yesPoolFlag]) add = false;
             push(m.id, add);
         }
-        const app = legendary ? "" : (spec.append || "");
+        const app = legendary ? "" : spec.append || "";
         poolKey = "Joker" + r + app;
         fallback = "j_joker";
     } else if (spec.type === "Consumable") {
@@ -2348,7 +2476,7 @@ function getCurrentPool(run, spec) {
         }
         poolKey = set + (spec.append || "");
     } else if (spec.type === "Voucher") {
-        const shopVouchers = (run.shop && run.shop.vouchers) ? run.shop.vouchers.map(v => v.id) : [];
+        const shopVouchers = run.shop && run.shop.vouchers ? run.shop.vouchers.map((v) => v.id) : [];
         for (let i = 0; i < VOUCHER_DEFS.length; i++) {
             const m = VOUCHER_DEFS[i];
             let add = !isUsed(run, m.id, showman) && !run.usedVouchers[m.id];
@@ -2380,7 +2508,7 @@ function getCurrentPool(run, spec) {
         fallback = "m_bonus";
     }
     const finalPool = poolSize === 0 ? [fallback] : pool;
-    const finalKey = legendary ? poolKey : (poolKey + run.ante);
+    const finalKey = legendary ? poolKey : poolKey + run.ante;
     return { pool: finalPool, poolKey: finalKey };
 }
 function rollFromPool(run, spec) {
@@ -2432,9 +2560,11 @@ function canUseConsumable(run, key, targets) {
         key === "c_emperor" ||
         meta.set === "Planet"
     ) {
-        if ((key === "c_high_priestess" || key === "c_emperor") &&
-            !run.consumables.some(c => c.id === key) &&
-            run.consumables.length >= run.consumableSlots) {
+        if (
+            (key === "c_high_priestess" || key === "c_emperor") &&
+            !run.consumables.some((c) => c.id === key) &&
+            run.consumables.length >= run.consumableSlots
+        ) {
             return { ok: false, reason: "No consumable slot" };
         }
         return { ok: true };
@@ -2457,7 +2587,7 @@ function canUseConsumable(run, key, targets) {
         return { ok: true };
     }
     if (key === "c_fool") {
-        if (!run.consumables.some(c => c.id === "c_fool") && run.consumables.length >= run.consumableSlots) {
+        if (!run.consumables.some((c) => c.id === "c_fool") && run.consumables.length >= run.consumableSlots) {
             return { ok: false, reason: "No consumable slot" };
         }
         if (!run.lastTarotPlanet || run.lastTarotPlanet === "c_fool") {
@@ -2474,13 +2604,17 @@ function canUseConsumable(run, key, targets) {
         const modNum = Math.min(5, meta.maxHighlighted);
         const minNum = Math.max(1, meta.minHighlighted);
         if (tList.length < minNum || tList.length > modNum) {
-            return { ok: false, reason: "Select " + (minNum === modNum ? minNum : (minNum + "-" + modNum)) + " card(s)" };
+            return { ok: false, reason: "Select " + (minNum === modNum ? minNum : minNum + "-" + modNum) + " card(s)" };
         }
         return { ok: true };
     }
     if (
-        key === "c_familiar" || key === "c_grim" || key === "c_incantation" ||
-        key === "c_immolate" || key === "c_sigil" || key === "c_ouija"
+        key === "c_familiar" ||
+        key === "c_grim" ||
+        key === "c_incantation" ||
+        key === "c_immolate" ||
+        key === "c_sigil" ||
+        key === "c_ouija"
     ) {
         if (!isTargetingState(run) || run.hand.length <= 1) {
             return { ok: false, reason: "Needs 2+ cards in hand" };
@@ -2494,7 +2628,7 @@ function consumableHasAnyUse(run, key) {
     const meta = CONSUMABLE_BY_ID[key];
     if (!meta) return false;
     if (key === "c_aura") {
-        return isTargetingState(run) && run.hand.some(c => !c.edition);
+        return isTargetingState(run) && run.hand.some((c) => !c.edition);
     }
     if (meta.maxHighlighted > 0) {
         const minNum = Math.max(1, meta.minHighlighted);
@@ -2504,18 +2638,29 @@ function consumableHasAnyUse(run, key) {
 }
 const CHAR_TO_SUIT = { S: "Spades", H: "Hearts", D: "Diamonds", C: "Clubs" };
 const CHAR_TO_RANK = {
-    "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9,
-    "T": 10, "J": 11, "Q": 12, "K": 13, "A": 14,
+    2: 2,
+    3: 3,
+    4: 4,
+    5: 5,
+    6: 6,
+    7: 7,
+    8: 8,
+    9: 9,
+    T: 10,
+    J: 11,
+    Q: 12,
+    K: 13,
+    A: 14,
 };
 function destroyAndCreate(run, extra, kind) {
-    const ids = run.hand.map(c => c.sortId).sort((a, b) => a - b);
+    const ids = run.hand.map((c) => c.sortId).sort((a, b) => a - b);
     const sid = ids[elementIndex(run.rng, "random_destroy", ids.length)];
-    const pos = run.hand.findIndex(c => c.sortId === sid);
+    const pos = run.hand.findIndex((c) => c.sortId === sid);
     if (pos !== -1) {
         const removed = run.hand.splice(pos, 1)[0];
         run.destroyedCards.push(removed);
     }
-    const cenPool = ENHANCED_POOL.filter(k => k !== "m_stone");
+    const cenPool = ENHANCED_POOL.filter((k) => k !== "m_stone");
     for (let i = 0; i < extra; i++) {
         let rankChar = "A";
         let suitChar = "S";
@@ -2546,21 +2691,37 @@ function useConsumableKey(run, key, targets, helpers) {
     if (set === "Tarot") run.tarotsUsed += 1;
     let msg = "";
     if (key === "c_magician") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_lucky"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_lucky";
+        });
     } else if (key === "c_empress") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_mult"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_mult";
+        });
     } else if (key === "c_heirophant") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_bonus"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_bonus";
+        });
     } else if (key === "c_lovers") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_wild"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_wild";
+        });
     } else if (key === "c_chariot") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_steel"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_steel";
+        });
     } else if (key === "c_justice") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_glass"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_glass";
+        });
     } else if (key === "c_devil") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_gold"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_gold";
+        });
     } else if (key === "c_tower") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_stone"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_stone";
+        });
     } else if (key === "c_death") {
         let right = tList[0];
         for (let i = 1; i < tList.length; i++) if (tList[i] > right) right = tList[i];
@@ -2583,13 +2744,13 @@ function useConsumableKey(run, key, targets, helpers) {
             changeCardRank(c, nextRank);
         }
     } else if (key === "c_star") {
-        tList.forEach(i => changeCardSuit(run.hand[i], "Diamonds"));
+        tList.forEach((i) => changeCardSuit(run.hand[i], "Diamonds"));
     } else if (key === "c_moon") {
-        tList.forEach(i => changeCardSuit(run.hand[i], "Clubs"));
+        tList.forEach((i) => changeCardSuit(run.hand[i], "Clubs"));
     } else if (key === "c_sun") {
-        tList.forEach(i => changeCardSuit(run.hand[i], "Hearts"));
+        tList.forEach((i) => changeCardSuit(run.hand[i], "Hearts"));
     } else if (key === "c_world") {
-        tList.forEach(i => changeCardSuit(run.hand[i], "Spades"));
+        tList.forEach((i) => changeCardSuit(run.hand[i], "Spades"));
     } else if (key === "c_talisman") {
         run.hand[tList[0]].seal = "Gold";
     } else if (key === "c_deja_vu") {
@@ -2604,11 +2765,13 @@ function useConsumableKey(run, key, targets, helpers) {
         );
     } else if (key === "c_sigil") {
         const suit = CHAR_TO_SUIT[["S", "H", "D", "C"][elementIndex(run.rng, "sigil", 4)]];
-        run.hand.forEach(c => changeCardSuit(c, suit));
+        run.hand.forEach((c) => changeCardSuit(c, suit));
     } else if (key === "c_ouija") {
-        const rChar = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"][elementIndex(run.rng, "ouija", 13)];
+        const rChar = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"][
+            elementIndex(run.rng, "ouija", 13)
+        ];
         const rId = CHAR_TO_RANK[rChar];
-        run.hand.forEach(c => changeCardRank(c, rId));
+        run.hand.forEach((c) => changeCardRank(c, rId));
         run.handSize -= 1;
     } else if (key === "c_cryptid") {
         const src = run.hand[tList[0]];
@@ -2638,7 +2801,7 @@ function useConsumableKey(run, key, targets, helpers) {
         run.rng.pseudoshuffle(temp, "immolate");
         const n = Math.min(5, temp.length);
         for (let i = 0; i < n; i++) {
-            const pos = run.hand.findIndex(c => c.sortId === temp[i].sortId);
+            const pos = run.hand.findIndex((c) => c.sortId === temp[i].sortId);
             if (pos !== -1) {
                 const rem = run.hand.splice(pos, 1)[0];
                 run.destroyedCards.push(rem);
@@ -2676,9 +2839,9 @@ function useConsumableKey(run, key, targets, helpers) {
         helpers.addJoker(j);
         run.dollars = 0;
     } else if (key === "c_ankh") {
-        const ids = run.jokers.map(j => j.sortId).sort((a, b) => a - b);
+        const ids = run.jokers.map((j) => j.sortId).sort((a, b) => a - b);
         const pickSid = ids[elementIndex(run.rng, "ankh_choice", ids.length)];
-        const chosen = run.jokers.find(j => j.sortId === pickSid);
+        const chosen = run.jokers.find((j) => j.sortId === pickSid);
         for (let i = run.jokers.length - 1; i >= 0; i--) {
             if (run.jokers[i].sortId !== pickSid && !run.jokers[i].eternal) {
                 helpers.removeJokerAt(i);
@@ -2705,16 +2868,16 @@ function useConsumableKey(run, key, targets, helpers) {
             const pool = editionlessJokerSortIds(run).sort((a, b) => a - b);
             const sid = pool[elementIndex(run.rng, "wheel_of_fortune", pool.length)];
             const ed = pollEdition(run.rng, "wheel_of_fortune", 1.0, true, true, run.editionRate);
-            const target = run.jokers.find(j => j.sortId === sid);
+            const target = run.jokers.find((j) => j.sortId === sid);
             if (target) target.edition = ed;
-            msg = ed ? ("Edition: " + ed + "!") : "Nope!";
+            msg = ed ? "Edition: " + ed + "!" : "Nope!";
         } else {
             msg = "Nope!";
         }
     } else if (key === "c_ectoplasm") {
         const pool = editionlessJokerSortIds(run).sort((a, b) => a - b);
         const sid = pool[elementIndex(run.rng, "ectoplasm", pool.length)];
-        const target = run.jokers.find(j => j.sortId === sid);
+        const target = run.jokers.find((j) => j.sortId === sid);
         if (target) target.edition = "negative";
         run.jokerSlots += 1;
         run.handSize -= run.ectoMinus;
@@ -2722,7 +2885,7 @@ function useConsumableKey(run, key, targets, helpers) {
     } else if (key === "c_hex") {
         const pool = editionlessJokerSortIds(run).sort((a, b) => a - b);
         const sid = pool[elementIndex(run.rng, "hex", pool.length)];
-        const target = run.jokers.find(j => j.sortId === sid);
+        const target = run.jokers.find((j) => j.sortId === sid);
         if (target) target.edition = "polychrome";
         for (let i = run.jokers.length - 1; i >= 0; i--) {
             if (run.jokers[i].sortId !== sid && !run.jokers[i].eternal) {
@@ -2765,16 +2928,20 @@ function createConsumableKey(run, set, append, soulable) {
     let forced = null;
     if (soulable) {
         const soulKey = "soul_" + set + run.ante;
-        if ((set === "Tarot" || set === "Spectral") &&
+        if (
+            (set === "Tarot" || set === "Spectral") &&
             !(run.bannedKeys && run.bannedKeys["c_soul"]) &&
             !run.usedKeys["c_soul"] &&
-            run.rng.random(soulKey) > 0.997) {
+            run.rng.random(soulKey) > 0.997
+        ) {
             forced = "c_soul";
         }
-        if ((set === "Planet" || set === "Spectral") &&
+        if (
+            (set === "Planet" || set === "Spectral") &&
             !(run.bannedKeys && run.bannedKeys["c_black_hole"]) &&
             !run.usedKeys["c_black_hole"] &&
-            run.rng.random(soulKey) > 0.997) {
+            run.rng.random(soulKey) > 0.997
+        ) {
             forced = "c_black_hole";
         }
     }
@@ -2811,14 +2978,7 @@ function createJokerForRun(run, rarity, legendary, append, area) {
         eternal = true;
         perishTally = null;
     }
-    const edition = pollEdition(
-        run.rng,
-        "edi" + append + run.ante,
-        1.0,
-        false,
-        false,
-        run.editionRate
-    );
+    const edition = pollEdition(run.rng, "edi" + append + run.ante, 1.0, false, false, run.editionRate);
     return createJokerInstance(key, sortId, {
         edition,
         eternal,
@@ -2861,9 +3021,8 @@ function calculateRerollCost(run, skipIncrement) {
         return;
     }
     if (!skipIncrement) run.rerollCostIncrease += 1;
-    const base = (run.tempRerollCost !== null && run.tempRerollCost !== undefined)
-        ? run.tempRerollCost
-        : run.baseRerollCost;
+    const base =
+        run.tempRerollCost !== null && run.tempRerollCost !== undefined ? run.tempRerollCost : run.baseRerollCost;
     run.rerollCost = base + run.rerollCostIncrease;
 }
 function shopItemCost(run, item) {
@@ -2893,7 +3052,7 @@ function shopItemCost(run, item) {
 }
 function voucherCost(run, key) {
     const basePrice = itemBuyCost(baseCenterCost(key), null, run.discountPercent, false);
-    return (run.challengeRules && run.challengeRules.inflation) ? (basePrice + (run.inflationCount || 0)) : basePrice;
+    return run.challengeRules && run.challengeRules.inflation ? basePrice + (run.inflationCount || 0) : basePrice;
 }
 function packCost(run, offer) {
     if (run.astronomerOwned() && offer.id.indexOf("p_celestial") === 0) return 0;
@@ -2947,10 +3106,22 @@ function applyOneTag(run, tag, ctxName) {
             }
             return true;
         }
-        if (tag.id === "tag_skip") { run.dollars += 5 * run.skips; return true; }
-        if (tag.id === "tag_garbage") { run.dollars += run.unusedDiscards; return true; }
-        if (tag.id === "tag_handy") { run.dollars += run.handsPlayedTotal; return true; }
-        if (tag.id === "tag_economy") { run.dollars += Math.max(0, Math.min(40, run.dollars)); return true; }
+        if (tag.id === "tag_skip") {
+            run.dollars += 5 * run.skips;
+            return true;
+        }
+        if (tag.id === "tag_garbage") {
+            run.dollars += run.unusedDiscards;
+            return true;
+        }
+        if (tag.id === "tag_handy") {
+            run.dollars += run.handsPlayedTotal;
+            return true;
+        }
+        if (tag.id === "tag_economy") {
+            run.dollars += Math.max(0, Math.min(40, run.dollars));
+            return true;
+        }
         if (tag.id === "tag_orbital") {
             if (tag.orbitalHand) run.levelUpHand(tag.orbitalHand, 3);
             return true;
@@ -2977,8 +3148,12 @@ function applyOneTag(run, tag, ctxName) {
     } else if (ctxName === "ShopFinalPass" && tag.id === "tag_coupon" && !run.shopFree) {
         run.shopFree = true;
         if (run.shop) {
-            run.shop.jokers.forEach(it => { it.couponed = true; });
-            run.shop.packs.forEach(p => { p.couponed = true; });
+            run.shop.jokers.forEach((it) => {
+                it.couponed = true;
+            });
+            run.shop.packs.forEach((p) => {
+                p.couponed = true;
+            });
         }
         return true;
     }
@@ -2986,17 +3161,37 @@ function applyOneTag(run, tag, ctxName) {
 }
 function applyNewBlindChoiceTags(run) {
     while (true) {
-        const pos = run.tags.findIndex(t =>
-            t.id === "tag_charm" || t.id === "tag_meteor" || t.id === "tag_ethereal" ||
-            t.id === "tag_standard" || t.id === "tag_buffoon" || t.id === "tag_boss"
+        const pos = run.tags.findIndex(
+            (t) =>
+                t.id === "tag_charm" ||
+                t.id === "tag_meteor" ||
+                t.id === "tag_ethereal" ||
+                t.id === "tag_standard" ||
+                t.id === "tag_buffoon" ||
+                t.id === "tag_boss"
         );
         if (pos === -1) return;
         const tag = run.tags.splice(pos, 1)[0];
-        if (tag.id === "tag_charm") { openPackKey(run, "p_arcana_mega_1", "BLIND_SELECT"); return; }
-        if (tag.id === "tag_meteor") { openPackKey(run, "p_celestial_mega_1", "BLIND_SELECT"); return; }
-        if (tag.id === "tag_ethereal") { openPackKey(run, "p_spectral_normal_1", "BLIND_SELECT"); return; }
-        if (tag.id === "tag_standard") { openPackKey(run, "p_standard_mega_1", "BLIND_SELECT"); return; }
-        if (tag.id === "tag_buffoon") { openPackKey(run, "p_buffoon_mega_1", "BLIND_SELECT"); return; }
+        if (tag.id === "tag_charm") {
+            openPackKey(run, "p_arcana_mega_1", "BLIND_SELECT");
+            return;
+        }
+        if (tag.id === "tag_meteor") {
+            openPackKey(run, "p_celestial_mega_1", "BLIND_SELECT");
+            return;
+        }
+        if (tag.id === "tag_ethereal") {
+            openPackKey(run, "p_spectral_normal_1", "BLIND_SELECT");
+            return;
+        }
+        if (tag.id === "tag_standard") {
+            openPackKey(run, "p_standard_mega_1", "BLIND_SELECT");
+            return;
+        }
+        if (tag.id === "tag_buffoon") {
+            openPackKey(run, "p_buffoon_mega_1", "BLIND_SELECT");
+            return;
+        }
         if (tag.id === "tag_boss") {
             run.bossRerolled = true;
             run.bossChoice = getNewBoss(run.rng, run.bossesUsed, run.ante, 8, run.bannedKeys);
@@ -3007,8 +3202,8 @@ function modifyTagsForItem(run, item) {
     if (item.shopType !== "Joker") return;
     const j = item.item;
     if (j.edition) return;
-    const pos = run.tags.findIndex(t =>
-        t.id === "tag_foil" || t.id === "tag_holo" || t.id === "tag_polychrome" || t.id === "tag_negative"
+    const pos = run.tags.findIndex(
+        (t) => t.id === "tag_foil" || t.id === "tag_holo" || t.id === "tag_polychrome" || t.id === "tag_negative"
     );
     if (pos === -1) return;
     const tag = run.tags.splice(pos, 1)[0];
@@ -3019,7 +3214,7 @@ function modifyTagsForItem(run, item) {
     item.couponed = true;
 }
 function createCardForShop(run) {
-    const tagPos = run.tags.findIndex(t => t.id === "tag_uncommon" || t.id === "tag_rare");
+    const tagPos = run.tags.findIndex((t) => t.id === "tag_uncommon" || t.id === "tag_rare");
     if (tagPos !== -1) {
         const tag = run.tags.splice(tagPos, 1)[0];
         let forced = null;
@@ -3028,7 +3223,7 @@ function createCardForShop(run) {
             for (let i = 0; i < run.jokers.length; i++) {
                 if (run.jokers[i].rarity === 3) ownedRares[run.jokers[i].id] = true;
             }
-            const totalRares = JOKER_DEFS.filter(m => m.rarity === 3).length;
+            const totalRares = JOKER_DEFS.filter((m) => m.rarity === 3).length;
             if (Object.keys(ownedRares).length < totalRares) {
                 forced = createJokerForRun(run, 1.0, false, "rta", "Shop");
             }
@@ -3041,7 +3236,7 @@ function createCardForShop(run) {
             return item;
         }
     }
-    const jokerRate = (run.challengeRules && run.challengeRules.noShopJokers) ? 0 : run.jokerRate;
+    const jokerRate = run.challengeRules && run.challengeRules.noShopJokers ? 0 : run.jokerRate;
     const rates = [jokerRate, run.tarotRate, run.planetRate, run.playingCardRate, run.spectralRate];
     const totalRate = rates[0] + rates[1] + rates[2] + rates[3] + rates[4];
     const polledRate = run.rng.random("cdt" + run.ante) * totalRate;
@@ -3059,7 +3254,7 @@ function createCardForShop(run) {
         return { shopType: "Joker", item: createJokerForRun(run, null, false, "sho", "Shop"), couponed: false };
     }
     if (chosen === 1 || chosen === 2 || chosen === 4) {
-        const set = chosen === 1 ? "Tarot" : (chosen === 2 ? "Planet" : "Spectral");
+        const set = chosen === 1 ? "Tarot" : chosen === 2 ? "Planet" : "Spectral";
         const key = createConsumableKey(run, set, "sho", false);
         return { shopType: "Consumable", item: createConsumableInstance(run, key), couponed: false };
     }
@@ -3352,9 +3547,11 @@ function openPack(run, key, returnTo) {
     for (let i = 0; i < run.jokers.length; i++) {
         const res = resolveEffectiveJoker(run.jokers, i);
         if (!res) continue;
-        if (run.jokers[res.idx].id === "j_hallucination" &&
+        if (
+            run.jokers[res.idx].id === "j_hallucination" &&
             run.consumables.length + haluCreates < run.consumableSlots &&
-            run.rng.random("halu" + run.ante) < run.probNormal / 2.0) {
+            run.rng.random("halu" + run.ante) < run.probNormal / 2.0
+        ) {
             haluCreates++;
         }
     }
@@ -3482,9 +3679,9 @@ function leaveShop(run) {
         const res = resolveEffectiveJoker(run.jokers, i);
         if (!res) continue;
         if (run.jokers[res.idx].id === "j_perkeo" && run.consumables.length > 0) {
-            const ids = run.consumables.map(c => c.sortId).sort((a, b) => a - b);
+            const ids = run.consumables.map((c) => c.sortId).sort((a, b) => a - b);
             const pickSid = ids[elementIndex(run.rng, "perkeo", ids.length)];
-            const chosen = run.consumables.find(c => c.sortId === pickSid);
+            const chosen = run.consumables.find((c) => c.sortId === pickSid);
             if (chosen) {
                 run.consumableSlots += 1;
                 run.addUsed(chosen.id);
@@ -3527,10 +3724,13 @@ function sellJoker(run, idx) {
         } else if (target.id === "j_diet_cola") {
             addTag(run, "tag_double", null);
         } else if (target.id === "j_invisible" && !res.blueprint && target.state.extra >= 2) {
-            const others = run.jokers.filter(j => j.sortId !== target.sortId).map(j => j.sortId).sort((a, b) => a - b);
+            const others = run.jokers
+                .filter((j) => j.sortId !== target.sortId)
+                .map((j) => j.sortId)
+                .sort((a, b) => a - b);
             if (others.length > 0 && run.jokers.length <= run.jokerSlots) {
                 const pickSid = others[elementIndex(run.rng, "invisible", others.length)];
-                const chosen = run.jokers.find(j => j.sortId === pickSid);
+                const chosen = run.jokers.find((j) => j.sortId === pickSid);
                 if (chosen) {
                     if (chosen.id === "j_todo_list") rollToDoHand(run.rng, run.hands, null);
                     const copy = Object.assign({}, chosen, {
@@ -3581,8 +3781,20 @@ const CHALLENGE_DECK_DEF = {
 };
 const SUIT_BY_CODE = { S: "Spades", H: "Hearts", C: "Clubs", D: "Diamonds" };
 const RANK_BY_CODE = {
-    "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9,
-    "T": 10, "10": 10, "J": 11, "Q": 12, "K": 13, "A": 14,
+    2: 2,
+    3: 3,
+    4: 4,
+    5: 5,
+    6: 6,
+    7: 7,
+    8: 8,
+    9: 9,
+    T: 10,
+    10: 10,
+    J: 11,
+    Q: 12,
+    K: 13,
+    A: 14,
 };
 function makeStandardCustomDeck(mutator) {
     const cards = [];
@@ -3622,20 +3834,10 @@ const CHALLENGE_DEFS = [
         order: 1,
         name: "The Omelette",
         rules: {
-            custom: [
-                { id: "no_reward" },
-                { id: "no_extra_hand_money" },
-                { id: "no_interest" },
-            ],
+            custom: [{ id: "no_reward" }, { id: "no_extra_hand_money" }, { id: "no_interest" }],
             modifiers: [],
         },
-        jokers: [
-            { id: "j_egg" },
-            { id: "j_egg" },
-            { id: "j_egg" },
-            { id: "j_egg" },
-            { id: "j_egg" },
-        ],
+        jokers: [{ id: "j_egg" }, { id: "j_egg" }, { id: "j_egg" }, { id: "j_egg" }, { id: "j_egg" }],
         consumeables: [],
         vouchers: [],
         deck: { type: "Challenge Deck" },
@@ -3743,9 +3945,17 @@ const CHALLENGE_DEFS = [
         deck: { type: "Challenge Deck" },
         restrictions: {
             banned_cards: [
-                "j_gros_michel", "j_ice_cream", "j_cavendish", "j_turtle_bean",
-                "j_ramen", "j_diet_cola", "j_selzer", "j_popcorn",
-                "j_mr_bones", "j_invisible", "j_luchador",
+                "j_gros_michel",
+                "j_ice_cream",
+                "j_cavendish",
+                "j_turtle_bean",
+                "j_ramen",
+                "j_diet_cola",
+                "j_selzer",
+                "j_popcorn",
+                "j_mr_bones",
+                "j_invisible",
+                "j_luchador",
             ],
             banned_tags: [],
             banned_other: ["bl_final_leaf"],
@@ -3854,12 +4064,30 @@ const CHALLENGE_DEFS = [
         },
         restrictions: {
             banned_cards: [
-                "c_magician", "c_empress", "c_heirophant", "c_chariot",
-                "c_devil", "c_tower", "c_lovers", "c_incantation", "c_grim", "c_familiar",
-                "p_standard_normal_1", "p_standard_normal_2", "p_standard_normal_3", "p_standard_normal_4",
-                "p_standard_jumbo_1", "p_standard_jumbo_2", "p_standard_mega_1", "p_standard_mega_2",
-                "j_marble", "j_vampire", "j_midas_mask", "j_certificate",
-                "v_magic_trick", "v_illusion",
+                "c_magician",
+                "c_empress",
+                "c_heirophant",
+                "c_chariot",
+                "c_devil",
+                "c_tower",
+                "c_lovers",
+                "c_incantation",
+                "c_grim",
+                "c_familiar",
+                "p_standard_normal_1",
+                "p_standard_normal_2",
+                "p_standard_normal_3",
+                "p_standard_normal_4",
+                "p_standard_jumbo_1",
+                "p_standard_jumbo_2",
+                "p_standard_mega_1",
+                "p_standard_mega_2",
+                "j_marble",
+                "j_vampire",
+                "j_midas_mask",
+                "j_certificate",
+                "v_magic_trick",
+                "v_illusion",
             ],
             banned_tags: ["tag_standard"],
             banned_other: [],
@@ -3979,12 +4207,24 @@ const CHALLENGE_DEFS = [
         deck: { type: "Challenge Deck" },
         restrictions: {
             banned_cards: [
-                "c_judgement", "c_wraith", "c_soul", "v_antimatter",
-                "p_buffoon_normal_1", "p_buffoon_normal_2", "p_buffoon_jumbo_1", "p_buffoon_mega_1",
+                "c_judgement",
+                "c_wraith",
+                "c_soul",
+                "v_antimatter",
+                "p_buffoon_normal_1",
+                "p_buffoon_normal_2",
+                "p_buffoon_jumbo_1",
+                "p_buffoon_mega_1",
             ],
             banned_tags: [
-                "tag_rare", "tag_uncommon", "tag_holo", "tag_polychrome",
-                "tag_negative", "tag_foil", "tag_buffoon", "tag_top_up",
+                "tag_rare",
+                "tag_uncommon",
+                "tag_holo",
+                "tag_polychrome",
+                "tag_negative",
+                "tag_foil",
+                "tag_buffoon",
+                "tag_top_up",
             ],
             banned_other: ["bl_final_acorn", "bl_final_heart", "bl_final_leaf"],
         },
@@ -3995,9 +4235,10 @@ for (let i = 0; i < CHALLENGE_DEFS.length; i++) {
     CHALLENGE_BY_ID[CHALLENGE_DEFS[i].id] = CHALLENGE_DEFS[i];
 }
 function buildChallengeDeck(challengeDef, nextSortId) {
-    const specs = (challengeDef && challengeDef.deck && challengeDef.deck.customCards)
-        ? challengeDef.deck.customCards
-        : makeStandardCustomDeck(null);
+    const specs =
+        challengeDef && challengeDef.deck && challengeDef.deck.customCards
+            ? challengeDef.deck.customCards
+            : makeStandardCustomDeck(null);
     const out = [];
     for (let i = 0; i < specs.length; i++) {
         const sp = specs[i];
@@ -4060,20 +4301,40 @@ const SAVE_PATHS = [
     "mc1:BALATRO/save.json",
 ];
 const LOCKED_DECK_KEYS = [
-    "b_blue", "b_yellow", "b_green", "b_black",
-    "b_magic", "b_nebula", "b_ghost", "b_abandoned",
-    "b_checkered", "b_zodiac", "b_painted", "b_anaglyph",
-    "b_plasma", "b_erratic",
+    "b_blue",
+    "b_yellow",
+    "b_green",
+    "b_black",
+    "b_magic",
+    "b_nebula",
+    "b_ghost",
+    "b_abandoned",
+    "b_checkered",
+    "b_zodiac",
+    "b_painted",
+    "b_anaglyph",
+    "b_plasma",
+    "b_erratic",
 ];
 const LOCKED_VOUCHER_KEYS = [
-    "v_overstock_plus", "v_liquidation", "v_glow_up", "v_reroll_glut",
-    "v_omen_globe", "v_observatory", "v_nacho_tong", "v_recyclomancy",
-    "v_tarot_tycoon", "v_planet_tycoon", "v_money_tree", "v_antimatter",
-    "v_illusion", "v_petroglyph", "v_retcon", "v_palette",
+    "v_overstock_plus",
+    "v_liquidation",
+    "v_glow_up",
+    "v_reroll_glut",
+    "v_omen_globe",
+    "v_observatory",
+    "v_nacho_tong",
+    "v_recyclomancy",
+    "v_tarot_tycoon",
+    "v_planet_tycoon",
+    "v_money_tree",
+    "v_antimatter",
+    "v_illusion",
+    "v_petroglyph",
+    "v_retcon",
+    "v_palette",
 ];
-const LEGENDARY_JOKER_KEYS = [
-    "j_caino", "j_triboulet", "j_yorick", "j_chicot", "j_perkeo",
-];
+const LEGENDARY_JOKER_KEYS = ["j_caino", "j_triboulet", "j_yorick", "j_chicot", "j_perkeo"];
 const LOCKED_JOKER_KEYS = (
     "j_ticket,j_mr_bones,j_acrobat,j_sock_and_buskin,j_swashbuckler," +
     "j_troubadour,j_certificate,j_smeared,j_throwback,j_hanging_chad," +
@@ -4146,7 +4407,7 @@ function createEmptyProfile(name) {
     };
 }
 function normalizeProfile(raw, fallbackName) {
-    const rawObj = (raw && typeof raw === "object") ? (raw) : null;
+    const rawObj = raw && typeof raw === "object" ? (raw) : null;
     const p = createEmptyProfile(rawObj && rawObj.name ? String(rawObj.name) : fallbackName);
     if (!rawObj) return p;
     p.allUnlocked = !!rawObj.allUnlocked;
@@ -4198,11 +4459,7 @@ function createDefaultSaveData() {
             highContrast: false,
             showRunStickers: true,
         },
-        profiles: [
-            createEmptyProfile("P1"),
-            createEmptyProfile("P2"),
-            createEmptyProfile("P3"),
-        ],
+        profiles: [createEmptyProfile("P1"), createEmptyProfile("P2"), createEmptyProfile("P3")],
     };
 }
 function normalizeSaveData(raw) {
@@ -4271,7 +4528,7 @@ function isStakeUnlockedForDeck(profile, deckId, stakeLevel) {
     if (stakeLevel <= 1) return isKeyUnlocked(profile, deckId);
     if (!profile || profile.allUnlocked) return true;
     if (!isKeyUnlocked(profile, deckId)) return false;
-    return getDeckMaxStake(profile, deckId) >= (stakeLevel - 1);
+    return getDeckMaxStake(profile, deckId) >= stakeLevel - 1;
 }
 function countDistinctDeckWins(profile) {
     if (!profile || !profile.deckWins) return 0;
@@ -4316,7 +4573,12 @@ function computeProgressMetrics(profile) {
         if (isChallengeCompleted(p, CHALLENGE_DEFS[i].id)) challengesDone++;
     }
     const discoveredTotal = p.allUnlocked
-        ? (JOKER_DEFS.length + TAROT_DEFS.length + PLANET_DEFS.length + SPECTRAL_DEFS.length + VOUCHER_DEFS.length + BLIND_DEFS.length)
+        ? JOKER_DEFS.length +
+          TAROT_DEFS.length +
+          PLANET_DEFS.length +
+          SPECTRAL_DEFS.length +
+          VOUCHER_DEFS.length +
+          BLIND_DEFS.length
         : Object.keys(p.discovered || {}).length;
     return {
         deckStickers,
@@ -4389,12 +4651,18 @@ function evaluateDeckAndCollectionUnlocks(profile, run, outList) {
     if (maxStake >= 7) tryUnlock(profile, "b_erratic", "Deck", outList);
     let allTarots = true;
     for (let i = 0; i < TAROT_DEFS.length; i++) {
-        if (!profile.discovered[TAROT_DEFS[i].id]) { allTarots = false; break; }
+        if (!profile.discovered[TAROT_DEFS[i].id]) {
+            allTarots = false;
+            break;
+        }
     }
     if (allTarots) tryUnlock(profile, "j_cartomancer", "Joker", outList);
     let allPlanets = true;
     for (let i = 0; i < PLANET_DEFS.length; i++) {
-        if (!profile.discovered[PLANET_DEFS[i].id]) { allPlanets = false; break; }
+        if (!profile.discovered[PLANET_DEFS[i].id]) {
+            allPlanets = false;
+            break;
+        }
     }
     if (allPlanets) tryUnlock(profile, "j_astronomer", "Joker", outList);
     let blindDisc = 0;
@@ -4496,13 +4764,14 @@ function recordRunEvent(profile, type, payload, run) {
             s.cardsPlayed += cards.length;
             let goldCount = 0;
             let club7Count = 0;
-            const pareidolia = !!(run && run.jokers && run.jokers.some(j => j.id === "j_pareidolia" && !j.debuffed));
+            const pareidolia = !!(run && run.jokers && run.jokers.some((j) => j.id === "j_pareidolia" && !j.debuffed));
             for (let i = 0; i < cards.length; i++) {
                 const c = cards[i];
                 if (c.isFace || pareidolia) s.faceCardsPlayed += 1;
                 if (c.enhancement === "m_gold") goldCount++;
                 if (c.rank === 7 && c.suit === "Clubs" && c.enhancement !== "m_stone") club7Count++;
-                if (c.enhancement === "m_gold" && c.seal === "Gold") tryUnlock(profile, "j_certificate", "Joker", unlockedNow);
+                if (c.enhancement === "m_gold" && c.seal === "Gold")
+                    tryUnlock(profile, "j_certificate", "Joker", unlockedNow);
             }
             if (s.handsPlayed >= 200) tryUnlock(profile, "j_acrobat", "Joker", unlockedNow);
             if (s.faceCardsPlayed >= 300) tryUnlock(profile, "j_sock_and_buskin", "Joker", unlockedNow);
@@ -4528,14 +4797,14 @@ function recordRunEvent(profile, type, payload, run) {
         if (trackProgression) {
             s.cardsDiscarded += cards.length;
             if (s.cardsDiscarded >= 2500) tryUnlock(profile, "v_recyclomancy", "Voucher", unlockedNow);
-            if (cards.length === 5 && cards.every(c => c.rank === 11 && c.enhancement !== "m_stone")) {
+            if (cards.length === 5 && cards.every((c) => c.rank === 11 && c.enhancement !== "m_stone")) {
                 tryUnlock(profile, "j_hit_the_road", "Joker", unlockedNow);
             }
             if (cards.length === 5) {
                 const mods = run && run.liveEvalMods ? run.liveEvalMods() : {};
                 const info = getPokerHandInfo(cards, mods);
                 if (info.handType === "Straight Flush") {
-                    const ranks = cards.map(c => c.rank).sort((a, b) => a - b);
+                    const ranks = cards.map((c) => c.rank).sort((a, b) => a - b);
                     if (ranks[0] === 10 && ranks[4] === 14) {
                         tryUnlock(profile, "j_brainstorm", "Joker", unlockedNow);
                     }
@@ -4545,7 +4814,13 @@ function recordRunEvent(profile, type, payload, run) {
     } else if (type === "modify_deck" && run) {
         if (trackProgression) {
             const allCards = allRunPlayingCards(run);
-            let wild = 0, glass = 0, enh = 0, sp = 0, he = 0, cl = 0, di = 0;
+            let wild = 0,
+                glass = 0,
+                enh = 0,
+                sp = 0,
+                he = 0,
+                cl = 0,
+                di = 0;
             for (let i = 0; i < allCards.length; i++) {
                 const c = allCards[i];
                 if (c.enhancement) enh++;
@@ -4571,7 +4846,8 @@ function recordRunEvent(profile, type, payload, run) {
         }
     } else if (type === "modify_jokers" && run) {
         if (trackProgression) {
-            let poly = 0, ed = 0;
+            let poly = 0,
+                ed = 0;
             for (let i = 0; i < run.jokers.length; i++) {
                 if (run.jokers[i].edition) ed++;
                 if (run.jokers[i].edition === "polychrome") poly++;
@@ -4592,7 +4868,8 @@ function recordRunEvent(profile, type, payload, run) {
             }
             if (p.blindProto && p.blindProto.isBoss) {
                 if (p.lastHandPlayed === "High Card") tryUnlock(profile, "j_hanging_chad", "Joker", unlockedNow);
-                if (p.handsPlayedRound === 1 && p.discardsUsedRound === 0) tryUnlock(profile, "j_matador", "Joker", unlockedNow);
+                if (p.handsPlayedRound === 1 && p.discardsUsedRound === 0)
+                    tryUnlock(profile, "j_matador", "Joker", unlockedNow);
             }
             if (run && run.evalBreakdown && run.interestCap > 0 && !run.noInterest) {
                 const maxPossibleInt = run.interestAmount * Math.floor(run.interestCap / 5);
@@ -4629,11 +4906,16 @@ function recordRunEvent(profile, type, payload, run) {
                 if (run.round <= 18) tryUnlock(profile, "j_wee", "Joker", unlockedNow);
                 if (run.round <= 12) tryUnlock(profile, "j_merry_andy", "Joker", unlockedNow);
                 if (!run.everHadFiveOrMoreJokers) tryUnlock(profile, "j_invisible", "Joker", unlockedNow);
-                if (run.hands["Pair"] && run.hands["Pair"].played === 0) tryUnlock(profile, "j_duo", "Joker", unlockedNow);
-                if (run.hands["Three of a Kind"] && run.hands["Three of a Kind"].played === 0) tryUnlock(profile, "j_trio", "Joker", unlockedNow);
-                if (run.hands["Four of a Kind"] && run.hands["Four of a Kind"].played === 0) tryUnlock(profile, "j_family", "Joker", unlockedNow);
-                if (run.hands["Straight"] && run.hands["Straight"].played === 0) tryUnlock(profile, "j_order", "Joker", unlockedNow);
-                if (run.hands["Flush"] && run.hands["Flush"].played === 0) tryUnlock(profile, "j_tribe", "Joker", unlockedNow);
+                if (run.hands["Pair"] && run.hands["Pair"].played === 0)
+                    tryUnlock(profile, "j_duo", "Joker", unlockedNow);
+                if (run.hands["Three of a Kind"] && run.hands["Three of a Kind"].played === 0)
+                    tryUnlock(profile, "j_trio", "Joker", unlockedNow);
+                if (run.hands["Four of a Kind"] && run.hands["Four of a Kind"].played === 0)
+                    tryUnlock(profile, "j_family", "Joker", unlockedNow);
+                if (run.hands["Straight"] && run.hands["Straight"].played === 0)
+                    tryUnlock(profile, "j_order", "Joker", unlockedNow);
+                if (run.hands["Flush"] && run.hands["Flush"].played === 0)
+                    tryUnlock(profile, "j_tribe", "Joker", unlockedNow);
             }
         }
     }
@@ -4661,7 +4943,9 @@ function ensureMemoryCardDrivers() {
         }
     }
     if (typeof System !== "undefined" && System && typeof System.getMCInfo === "function") {
-        try { System.getMCInfo(0); } catch (_e) {}
+        try {
+            System.getMCInfo(0);
+        } catch (_e) {}
     }
 }
 function tryReadFileStd(path) {
@@ -4690,7 +4974,9 @@ function ensureDirForFile(path) {
     const slash = path.lastIndexOf("/");
     let mkRes = null;
     if (slash > 0) {
-        try { mkRes = os.mkdir(path.slice(0, slash)); } catch (_e) {}
+        try {
+            mkRes = os.mkdir(path.slice(0, slash));
+        } catch (_e) {}
     }
     return mkRes;
 }
@@ -4733,7 +5019,9 @@ function loadSaveData() {
     const diag = [];
     if (typeof std !== "undefined" && std && typeof std.open === "function") {
         let defJson = "";
-        try { defJson = JSON.stringify(defSave); } catch (_e) {}
+        try {
+            defJson = JSON.stringify(defSave);
+        } catch (_e) {}
         if (defJson) {
             for (let i = 0; i < SAVE_PATHS.length; i++) {
                 if (tryWriteFileStd(SAVE_PATHS[i], defJson, diag)) {
@@ -4770,9 +5058,9 @@ const WIN_ANTE = 8;
 class BalatroRun {
     constructor(opts) {
         const o = opts || {};
-        const seed = (o.seed && String(o.seed).trim()) ? String(o.seed).trim().toUpperCase() : generateRandomSeed();
-        const challengeDef = o.challengeId ? (CHALLENGE_BY_ID[o.challengeId] || null) : null;
-        const deckKey = challengeDef ? "b_challenge" : (o.deckKey && DECK_BY_ID[o.deckKey] ? o.deckKey : "b_red");
+        const seed = o.seed && String(o.seed).trim() ? String(o.seed).trim().toUpperCase() : generateRandomSeed();
+        const challengeDef = o.challengeId ? CHALLENGE_BY_ID[o.challengeId] || null : null;
+        const deckKey = challengeDef ? "b_challenge" : o.deckKey && DECK_BY_ID[o.deckKey] ? o.deckKey : "b_red";
         const stakeLevel = challengeDef ? 1 : Math.max(1, Math.min(8, o.stakeLevel || 1));
         this.seed = seed;
         this.rng = new RngState(seed);
@@ -4795,7 +5083,8 @@ class BalatroRun {
             for (let i = 0; i < cust.length; i++) {
                 const r = cust[i];
                 if (r.id === "no_reward_specific") {
-                    if (!this.challengeRules.noRewardSpecific) this.challengeRules.noRewardSpecific = Object.create(null);
+                    if (!this.challengeRules.noRewardSpecific)
+                        this.challengeRules.noRewardSpecific = Object.create(null);
                     if (typeof r.value === "string" && this.challengeRules.noRewardSpecific) {
                         this.challengeRules.noRewardSpecific[r.value] = true;
                     }
@@ -4804,7 +5093,8 @@ class BalatroRun {
                 else if (r.id === "no_interest") this.challengeRules.noInterest = true;
                 else if (r.id === "chips_dollar_cap") this.challengeRules.chipsDollarCap = true;
                 else if (r.id === "flipped_cards") this.challengeRules.flippedCards = Number(r.value) || 4;
-                else if (r.id === "minus_hand_size_per_X_dollar") this.challengeRules.minusHandSizePerXDollar = Number(r.value) || 5;
+                else if (r.id === "minus_hand_size_per_X_dollar")
+                    this.challengeRules.minusHandSizePerXDollar = Number(r.value) || 5;
                 else if (r.id === "all_eternal") this.challengeRules.allEternal = true;
                 else if (r.id === "debuff_played_cards") this.challengeRules.debuffPlayedCards = true;
                 else if (r.id === "set_eternal_ante") this.challengeRules.setEternalAnte = Number(r.value) || 4;
@@ -5017,12 +5307,12 @@ class BalatroRun {
         return Math.max(1, sz);
     }
     affordable(cost) {
-        return cost <= 0 || cost <= (this.dollars - this.bankruptAt);
+        return cost <= 0 || cost <= this.dollars - this.bankruptAt;
     }
     blindReward(proto) {
         if (this.challengeRules && this.challengeRules.noReward) return 0;
         if (this.challengeRules && this.challengeRules.noRewardSpecific) {
-            const stage = proto.id === "bl_small" ? "Small" : (proto.id === "bl_big" ? "Big" : "Boss");
+            const stage = proto.id === "bl_small" ? "Small" : proto.id === "bl_big" ? "Big" : "Boss";
             if (this.challengeRules.noRewardSpecific[stage]) return 0;
         }
         if (proto.id === "bl_small" && this.stakeMods.noSmallBlindReward) return 0;
@@ -5050,7 +5340,7 @@ class BalatroRun {
         }
     }
     orbitalChoice(stage) {
-        const slot = stage === "Small" ? 0 : (stage === "Big" ? 1 : 2);
+        const slot = stage === "Small" ? 0 : stage === "Big" ? 1 : 2;
         return this.orbitalChoices[this.ante] ? this.orbitalChoices[this.ante][slot] : null;
     }
     addJoker(j) {
@@ -5083,9 +5373,14 @@ class BalatroRun {
     }
     jokerPassivesOn(j) {
         if (j.id === "j_juggler") this.handSize += 1;
-        else if (j.id === "j_drunkard") { this.roundResetsDiscards += 1; this.discardsLeft += 1; }
-        else if (j.id === "j_merry_andy") { this.handSize -= 1; this.roundResetsDiscards += 3; this.discardsLeft += 3; }
-        else if (j.id === "j_credit_card") this.bankruptAt -= 20;
+        else if (j.id === "j_drunkard") {
+            this.roundResetsDiscards += 1;
+            this.discardsLeft += 1;
+        } else if (j.id === "j_merry_andy") {
+            this.handSize -= 1;
+            this.roundResetsDiscards += 3;
+            this.discardsLeft += 3;
+        } else if (j.id === "j_credit_card") this.bankruptAt -= 20;
         else if (j.id === "j_chicot") {
             if (this.activeBlind && this.activeBlind.proto.isBoss && !this.activeBlind.disabled) {
                 this.disableBoss();
@@ -5108,9 +5403,14 @@ class BalatroRun {
     }
     jokerPassivesOff(j) {
         if (j.id === "j_juggler") this.handSize -= 1;
-        else if (j.id === "j_drunkard") { this.roundResetsDiscards -= 1; this.discardsLeft -= 1; }
-        else if (j.id === "j_merry_andy") { this.handSize += 1; this.roundResetsDiscards -= 3; this.discardsLeft -= 3; }
-        else if (j.id === "j_credit_card") this.bankruptAt += 20;
+        else if (j.id === "j_drunkard") {
+            this.roundResetsDiscards -= 1;
+            this.discardsLeft -= 1;
+        } else if (j.id === "j_merry_andy") {
+            this.handSize += 1;
+            this.roundResetsDiscards -= 3;
+            this.discardsLeft -= 3;
+        } else if (j.id === "j_credit_card") this.bankruptAt += 20;
         else if (j.id === "j_chaos") {
             this.freeRerolls -= 1;
             calculateRerollCost(this, true);
@@ -5178,7 +5478,7 @@ class BalatroRun {
     }
     resetAncientCard() {
         const order = ["Spades", "Hearts", "Clubs", "Diamonds"];
-        const pool = order.filter(s => s !== this.ancientSuit);
+        const pool = order.filter((s) => s !== this.ancientSuit);
         this.ancientSuit = pool[elementIndex(this.rng, "anc" + this.ante, pool.length)];
     }
     resetCastleCard() {
@@ -5191,7 +5491,11 @@ class BalatroRun {
     }
     jokerEnv(inPlay) {
         const extraPlay = inPlay || [];
-        let steel = 0, stone = 0, driver = 0, nine = 0, len = 0;
+        let steel = 0,
+            stone = 0,
+            driver = 0,
+            nine = 0,
+            len = 0;
         const lists = [this.deck, this.hand, this.discardPile, extraPlay];
         for (let a = 0; a < lists.length; a++) {
             for (let i = 0; i < lists[a].length; i++) {
@@ -5232,7 +5536,7 @@ class BalatroRun {
             castleSuit: this.castleSuit,
             discountPercent: this.discountPercent,
             observatory: !!this.usedVouchers["v_observatory"],
-            consumableKeys: this.consumables.map(c => c.id),
+            consumableKeys: this.consumables.map((c) => c.id),
             playingCardsLen: len,
             startingDeckSize: this.startingDeckSize,
             steelTally: steel,
@@ -5254,7 +5558,7 @@ class BalatroRun {
                 const k = createConsumableKey(this, ev.set, ev.append, false);
                 this.addConsumable(k);
             } else if (ev.type === "destroy_joker") {
-                const pos = this.jokers.findIndex(j => j.sortId === ev.sortId);
+                const pos = this.jokers.findIndex((j) => j.sortId === ev.sortId);
                 if (pos !== -1) this.removeJokerAt(pos);
             } else if (ev.type === "set_gros_michel_extinct") {
                 this.poolFlags["gros_michel_extinct"] = true;
@@ -5297,20 +5601,21 @@ class BalatroRun {
     selectBlind() {
         if (this.state !== "BLIND_SELECT") return { ok: false, error: "Wrong state" };
         this.round += 1;
-        const blindId = this.blindOnDeck === "Small" ? "bl_small" : (this.blindOnDeck === "Big" ? "bl_big" : this.bossChoice);
+        const blindId =
+            this.blindOnDeck === "Small" ? "bl_small" : this.blindOnDeck === "Big" ? "bl_big" : this.bossChoice;
         this.handsLeft = Math.max(1, this.roundResetsHands);
         this.discardsLeft = Math.max(0, this.roundResetsDiscards);
         this.handsPlayedRound = 0;
         this.discardsUsedRound = 0;
         this.heartsPlayedThisRound = 0;
         this.rerollCostIncrease = 0;
-        this.freeRerolls = this.jokers.filter(j => j.id === "j_chaos" && !j.debuffed).length;
+        this.freeRerolls = this.jokers.filter((j) => j.id === "j_chaos" && !j.debuffed).length;
         calculateRerollCost(this, true);
         const hKeys = Object.keys(this.hands);
         for (let i = 0; i < hKeys.length; i++) this.hands[hKeys[i]].playedThisRound = 0;
         const blind = createActiveBlind(blindId, this.ante, this.stakeMods.scaling, this.anteScaling);
         this.lastBlindBoss = blind.proto.isBoss;
-        [this.deck, this.hand, this.discardPile].forEach(arr => {
+        [this.deck, this.hand, this.discardPile].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) arr[i].faceDown = false;
         });
         if (!blind.disabled) {
@@ -5340,14 +5645,21 @@ class BalatroRun {
         }
         const pareidolia = findJoker(this.jokers, "j_pareidolia");
         const smeared = findJoker(this.jokers, "j_smeared");
-        [this.deck, this.hand, this.discardPile].forEach(arr => {
+        [this.deck, this.hand, this.discardPile].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) {
                 arr[i].debuff = !!arr[i].permaDebuff || isCardDebuffedByBlind(blind, arr[i], pareidolia, smeared);
             }
         });
         this.activeBlind = blind;
         const env = this.jokerEnv();
-        const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
         runSettingBlindHooks(this.jokers, env, out, this.rng);
         this.applyJokerOutbox(out);
         this.rng.pseudoshuffle(this.deck, "nr" + this.ante);
@@ -5359,20 +5671,31 @@ class BalatroRun {
     }
     drawToHand() {
         const blind = this.activeBlind;
-        const serpent = blind && !blind.disabled && blind.id === "bl_serpent" &&
+        const serpent =
+            blind &&
+            !blind.disabled &&
+            blind.id === "bl_serpent" &&
             (this.handsPlayedRound > 0 || this.discardsUsedRound > 0);
         const effHandSize = this.effectiveHandSize();
-        const space = serpent ? Math.min(this.deck.length, 3) : Math.min(this.deck.length, Math.max(0, effHandSize - this.hand.length));
+        const space = serpent
+            ? Math.min(this.deck.length, 3)
+            : Math.min(this.deck.length, Math.max(0, effHandSize - this.hand.length));
         const pareidolia = findJoker(this.jokers, "j_pareidolia");
         for (let i = 0; i < space; i++) {
             const card = this.deck.pop();
             if (!card) break;
             card.selected = false;
             card.faceDown = stayFlippedByBlind(
-                blind, this.rng, card, this.handsPlayedRound, this.discardsUsedRound, this.probNormal, pareidolia
+                blind,
+                this.rng,
+                card,
+                this.handsPlayedRound,
+                this.discardsUsedRound,
+                this.probNormal,
+                pareidolia
             );
             if (this.challengeRules && this.challengeRules.flippedCards && !card.faceDown) {
-                if (this.rng.random("flipped_cards" + this.ante) < (1.0 / this.challengeRules.flippedCards)) {
+                if (this.rng.random("flipped_cards" + this.ante) < 1.0 / this.challengeRules.flippedCards) {
                     card.faceDown = true;
                 }
             }
@@ -5380,16 +5703,23 @@ class BalatroRun {
         }
         sortCards(this.hand, this.handSort);
         if (this.handsPlayedRound === 0 && this.discardsUsedRound === 0) {
-            const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+            const out = {
+                events: [],
+                dollarBuffer: 0,
+                jokerBuffer: 0,
+                consumableBuffer: 0,
+                sortIdsUsed: 0,
+                playingCardsDelta: 0,
+            };
             runFirstHandDrawnHooks(this.jokers, out);
             this.applyJokerOutbox(out);
         }
         let crimson = false;
         if (blind && !blind.disabled) {
             if (blind.id === "bl_final_bell") {
-                const hasForced = this.forcedCard && this.hand.some(c => c.sortId === this.forcedCard);
+                const hasForced = this.forcedCard && this.hand.some((c) => c.sortId === this.forcedCard);
                 if (!hasForced && this.hand.length > 0) {
-                    const ids = this.hand.map(c => c.sortId).sort((a, b) => a - b);
+                    const ids = this.hand.map((c) => c.sortId).sort((a, b) => a - b);
                     this.forcedCard = ids[elementIndex(this.rng, "cerulean_bell", ids.length)];
                     for (let i = 0; i < this.hand.length; i++) {
                         this.hand[i].forcedSelection = this.hand[i].sortId === this.forcedCard;
@@ -5402,13 +5732,13 @@ class BalatroRun {
         }
         if (crimson) {
             const cand = this.jokers
-                .filter(j => !j.debuffed || this.jokers.length < 2)
-                .map(j => j.sortId)
+                .filter((j) => !j.debuffed || this.jokers.length < 2)
+                .map((j) => j.sortId)
                 .sort((a, b) => a - b);
             for (let i = 0; i < this.jokers.length; i++) this.setJokerDebuffed(i, false);
             if (cand.length > 0) {
                 const sid = cand[elementIndex(this.rng, "crimson_heart", cand.length)];
-                const idx = this.jokers.findIndex(j => j.sortId === sid);
+                const idx = this.jokers.findIndex((j) => j.sortId === sid);
                 if (idx !== -1) this.setJokerDebuffed(idx, true);
             }
         }
@@ -5435,7 +5765,7 @@ class BalatroRun {
                 }
             }
         }
-        [this.deck, this.hand, this.discardPile].forEach(arr => {
+        [this.deck, this.hand, this.discardPile].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) arr[i].debuff = !!arr[i].permaDebuff;
         });
         if (blind.proto.isBoss && this.chips >= blind.chips && this.state === "PLAYING") {
@@ -5462,9 +5792,11 @@ class BalatroRun {
         return { ok: true };
     }
     canRerollBoss() {
-        return this.state === "BLIND_SELECT" &&
-            (this.dollars - this.bankruptAt - 10 >= 0) &&
-            (!!this.usedVouchers["v_retcon"] || (!!this.usedVouchers["v_directors_cut"] && !this.bossRerolled));
+        return (
+            this.state === "BLIND_SELECT" &&
+            this.dollars - this.bankruptAt - 10 >= 0 &&
+            (!!this.usedVouchers["v_retcon"] || (!!this.usedVouchers["v_directors_cut"] && !this.bossRerolled))
+        );
     }
     rerollBoss() {
         if (!this.canRerollBoss()) return { ok: false, error: "Cannot reroll boss" };
@@ -5492,7 +5824,7 @@ class BalatroRun {
         return true;
     }
     previewSelectedHand() {
-        const sel = this.hand.filter(c => c.selected);
+        const sel = this.hand.filter((c) => c.selected);
         if (sel.length === 0) return null;
         const info = getPokerHandInfo(sel, this.liveEvalMods());
         const row = this.hands[info.handType];
@@ -5512,7 +5844,7 @@ class BalatroRun {
         }
         if (indices.length === 0 || indices.length > 5) return { ok: false, error: "Select 1-5 cards" };
         if (this.forcedCard) {
-            const fi = this.hand.findIndex(c => c.sortId === this.forcedCard);
+            const fi = this.hand.findIndex((c) => c.sortId === this.forcedCard);
             if (fi !== -1 && indices.indexOf(fi) === -1) return { ok: false, error: "Forced card must be played" };
         }
         const play = [];
@@ -5527,13 +5859,13 @@ class BalatroRun {
         if (blind && !blind.disabled) {
             if (blind.id === "bl_hook") {
                 blind.triggered = true;
-                let candidates = this.hand.map(c => c.sortId);
+                let candidates = this.hand.map((c) => c.sortId);
                 const picked = [];
                 for (let k = 0; k < 2; k++) {
                     if (this.hand.length > k && candidates.length > 0) {
                         const sorted = candidates.slice().sort((a, b) => a - b);
                         const sid = sorted[elementIndex(this.rng, "hook", sorted.length)];
-                        candidates = candidates.filter(s => s !== sid);
+                        candidates = candidates.filter((s) => s !== sid);
                         picked.push(sid);
                     }
                 }
@@ -5557,7 +5889,14 @@ class BalatroRun {
         }
         this.handsLeft -= 1;
         const env = this.jokerEnv(play);
-        const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
         const dollarsRef = { value: this.dollars };
         const result = evaluatePlay({
             play,
@@ -5622,7 +5961,7 @@ class BalatroRun {
         }
         if (indices.length === 0 || indices.length > 5) return { ok: false, error: "Select 1-5 cards" };
         if (this.forcedCard) {
-            const fi = this.hand.findIndex(c => c.sortId === this.forcedCard);
+            const fi = this.hand.findIndex((c) => c.sortId === this.forcedCard);
             if (fi !== -1 && indices.indexOf(fi) === -1) return { ok: false, error: "Forced card must be included" };
         }
         const dCost = (this.challengeRules && this.challengeRules.discardCost) || 0;
@@ -5651,7 +5990,14 @@ class BalatroRun {
     discardCardsInternal(cards, hook) {
         const env = this.jokerEnv();
         const mods = this.liveEvalMods();
-        const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
         const dollarsRef = { value: this.dollars };
         runPreDiscardHooks(this.jokers, cards, hook, this.hands, mods, env, (sel, m) => {
             const info = getPokerHandInfo(sel, m);
@@ -5661,7 +6007,11 @@ class BalatroRun {
         const destroyedNow = [];
         for (let i = 0; i < cards.length; i++) {
             const card = cards[i];
-            if (card.seal === "Purple" && !card.debuff && (this.consumables.length + purpleTriggers) < this.consumableSlots) {
+            if (
+                card.seal === "Purple" &&
+                !card.debuff &&
+                this.consumables.length + purpleTriggers < this.consumableSlots
+            ) {
                 purpleTriggers++;
             }
             const removed = runOnDiscardCardHooks(this.jokers, card, cards, env, out, dollarsRef);
@@ -5682,9 +6032,16 @@ class BalatroRun {
         }
     }
     endRound() {
-        let gameOver = !!(this.activeBlind && (this.chips - this.activeBlind.chips < 0));
+        let gameOver = !!(this.activeBlind && this.chips - this.activeBlind.chips < 0);
         const env = this.jokerEnv();
-        const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
         const saved = runEndOfRoundJokerHooks(this.jokers, this.hands, gameOver, env, out, this.rng);
         for (let i = 0; i < this.jokers.length; i++) {
             if (this.jokers[i].rental) this.dollars -= RENTAL_RATE;
@@ -5740,7 +6097,7 @@ class BalatroRun {
                 let blueFired = false;
                 if (!card.debuff) {
                     if (card.enhancement === "m_gold") hDollars = 3;
-                    if (card.seal === "Blue" && (this.consumables.length + planetTriggers) < this.consumableSlots) {
+                    if (card.seal === "Blue" && this.consumables.length + planetTriggers < this.consumableSlots) {
                         planetTriggers++;
                         blueFired = true;
                     }
@@ -5765,11 +6122,13 @@ class BalatroRun {
                 this.addConsumable(planetForHand(this.lastHandPlayed));
             }
         }
-        const blindDollars = (this.chips >= blind.chips) ? this.blindReward(blindProto) : 0;
-        const handsBonus = (this.handsLeft > 0 && !(this.challengeRules && this.challengeRules.noExtraHandMoney))
-            ? this.handsLeft * this.moneyPerHand
-            : 0;
-        const discardsBonus = (this.discardsLeft > 0 && this.moneyPerDiscard !== 0) ? this.discardsLeft * this.moneyPerDiscard : 0;
+        const blindDollars = this.chips >= blind.chips ? this.blindReward(blindProto) : 0;
+        const handsBonus =
+            this.handsLeft > 0 && !(this.challengeRules && this.challengeRules.noExtraHandMoney)
+                ? this.handsLeft * this.moneyPerHand
+                : 0;
+        const discardsBonus =
+            this.discardsLeft > 0 && this.moneyPerDiscard !== 0 ? this.discardsLeft * this.moneyPerDiscard : 0;
         let investmentDollars = 0;
         if (this.lastBlindBoss) {
             const keptTags = [];
@@ -5782,9 +6141,11 @@ class BalatroRun {
         const anaglyphTag = !!this.deckDef.config.anaglyph && this.lastBlindBoss;
         let interestDollars = 0;
         if (this.dollars >= 5 && !this.noInterest) {
-            interestDollars = this.interestAmount * Math.min(Math.floor(this.dollars / 5), Math.floor(this.interestCap / 5));
+            interestDollars =
+                this.interestAmount * Math.min(Math.floor(this.dollars / 5), Math.floor(this.interestCap / 5));
         }
-        const totalCashout = blindDollars + handsBonus + discardsBonus + jokerDollars + investmentDollars + interestDollars;
+        const totalCashout =
+            blindDollars + handsBonus + discardsBonus + jokerDollars + investmentDollars + interestDollars;
         this.pendingCashout = totalCashout;
         this.evalBreakdown = {
             blindProto,
@@ -5800,7 +6161,7 @@ class BalatroRun {
         };
         if (anaglyphTag) addTag(this, "tag_double", null);
         if (blindProto.id === "bl_manacle" && !blindDisabled) this.handSize += 1;
-        [this.deck, this.hand, this.discardPile].forEach(arr => {
+        [this.deck, this.hand, this.discardPile].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) arr[i].debuff = !!arr[i].permaDebuff;
         });
         while (this.hand.length > 0) {
@@ -5814,7 +6175,7 @@ class BalatroRun {
         if (blindProto.isBoss) {
             this.ante += 1;
             this.currentVoucher = nextVoucherKey(this, false);
-            [this.deck, this.discardPile].forEach(arr => {
+            [this.deck, this.discardPile].forEach((arr) => {
                 for (let i = 0; i < arr.length; i++) arr[i].playedThisAnte = false;
             });
         }
@@ -5907,17 +6268,37 @@ class BalatroRun {
         return { ok: true };
     }
     canRerollShop() {
-        return this.state === "SHOP" && ((this.dollars - this.bankruptAt) - this.rerollCost >= 0 || this.rerollCost === 0);
+        return (
+            this.state === "SHOP" && (this.dollars - this.bankruptAt - this.rerollCost >= 0 || this.rerollCost === 0)
+        );
     }
-    rerollShop() { return rerollShop(this); }
-    buyShopItem(slot, andUse, targets) { return buyShopItem(this, slot, andUse, targets); }
-    redeemVoucher(slot) { return redeemVoucher(this, slot); }
-    buyPack(slot) { return buyPack(this, slot); }
-    pickPackItem(idx, targets) { return pickPackItem(this, idx, targets); }
-    skipPack() { return skipPack(this); }
-    leaveShop() { return leaveShop(this); }
-    sellJoker(idx) { return sellJoker(this, idx); }
-    sellConsumable(idx) { return sellConsumable(this, idx); }
+    rerollShop() {
+        return rerollShop(this);
+    }
+    buyShopItem(slot, andUse, targets) {
+        return buyShopItem(this, slot, andUse, targets);
+    }
+    redeemVoucher(slot) {
+        return redeemVoucher(this, slot);
+    }
+    buyPack(slot) {
+        return buyPack(this, slot);
+    }
+    pickPackItem(idx, targets) {
+        return pickPackItem(this, idx, targets);
+    }
+    skipPack() {
+        return skipPack(this);
+    }
+    leaveShop() {
+        return leaveShop(this);
+    }
+    sellJoker(idx) {
+        return sellJoker(this, idx);
+    }
+    sellConsumable(idx) {
+        return sellConsumable(this, idx);
+    }
     useConsumable(idx, targets) {
         const c = this.consumables[idx];
         if (!c) return { ok: false, error: "Invalid slot" };
@@ -5939,18 +6320,34 @@ class BalatroRun {
             addConsumable: (k) => this.addConsumable(k),
             createConsumableKey: (set, app, s) => createConsumableKey(this, set, app, s),
             createJoker: (r, leg, app, area) => createJokerForRun(this, r, leg, app, area),
-            addJoker: (j) => { this.addJoker(j); if (j && j.id) this.emitEvent("discover", { key: j.id, kind: "Joker" }); },
-            addCopiedJoker: (j) => { this.addCopiedJoker(j); if (j && j.id) this.emitEvent("discover", { key: j.id, kind: "Joker" }); },
+            addJoker: (j) => {
+                this.addJoker(j);
+                if (j && j.id) this.emitEvent("discover", { key: j.id, kind: "Joker" });
+            },
+            addCopiedJoker: (j) => {
+                this.addCopiedJoker(j);
+                if (j && j.id) this.emitEvent("discover", { key: j.id, kind: "Joker" });
+            },
             removeJokerAt: (i) => this.removeJokerAt(i),
             addUsed: (k) => this.addUsed(k),
             resolveEffective: (i) => resolveEffectiveJoker(this.jokers, i),
         });
     }
-    getShopItemCost(item) { return shopItemCost(this, item); }
-    getVoucherCost(key) { return voucherCost(this, key); }
-    getPackCost(offer) { return packCost(this, offer); }
-    getJokerSellValue(j) { return jokerSellCost(j, this.discountPercent); }
-    getConsumableSellValue(c) { return consumableSellValue(this, c); }
+    getShopItemCost(item) {
+        return shopItemCost(this, item);
+    }
+    getVoucherCost(key) {
+        return voucherCost(this, key);
+    }
+    getPackCost(offer) {
+        return packCost(this, offer);
+    }
+    getJokerSellValue(j) {
+        return jokerSellCost(j, this.discountPercent);
+    }
+    getConsumableSellValue(c) {
+        return consumableSellValue(this, c);
+    }
 }
 
 // ---- src/ui/renderer.js ----

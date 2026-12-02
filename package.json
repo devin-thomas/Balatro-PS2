@@ -6,6 +6,7 @@
   "description": "English-first PlayStation 2 port of Balatro on AthenaEnv QuickJS with BYOG CLI and Web ISO builders.",
   "scripts": {
     "bundle": "node scripts/bundle.mjs",
+    "bundle:check": "node scripts/bundle.mjs --check",
     "serve:web": "node scripts/serve-web.mjs",
     "format": "prettier --write \"src/entry.js\" \"src/engine/**/*.js\" \"src/ui/**/*.js\" \"web/**/*.js\" \"scripts/**/*.mjs\" \"tests/**/*.mjs\" \"index.html\" \"web/styles.css\"",
     "format:check": "prettier --check \"src/entry.js\" \"src/engine/**/*.js\" \"src/ui/**/*.js\" \"web/**/*.js\" \"scripts/**/*.mjs\" \"tests/**/*.mjs\" \"index.html\" \"web/styles.css\"",
@@ -13,7 +14,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "node --test tests/*.test.mjs",
     "test:web": "node tests/web-qa.mjs",
-    "check": "npm run format:check && npm run typecheck && npm run lint && npm test"
+    "check": "npm run bundle:check && npm run format:check && npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "@uppercut-labs/static-file-server": "^1.0.1"

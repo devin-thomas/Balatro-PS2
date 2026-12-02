@@ -1,0 +1,15 @@
+* text=auto eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.ts text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+*.replay.json -text
+*.love binary
+*.png binary
+*.elf binary

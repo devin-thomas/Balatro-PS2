@@ -74,8 +74,9 @@ function stripModuleSyntax(source, relPath) {
     src = src.replace(/^import\s[\s\S]*?from\s+["'][^"']+["'];?\s*\n?/gm, "");
     src = src.replace(/^import\s+["'][^"']+["'];?\s*\n?/gm, "");
 
-    // Remove re-export blocks like: export {}; export { ... }; or export { ... } from "...";
+    // Remove re-export blocks like: export {}; export { ... }; export { ... } from "..."; or export * from "...";
     src = src.replace(/^export\s*\{[\s\S]*?\}(?:\s*from\s+["'][^"']+["'])?;?\s*\n?/gm, "");
+    src = src.replace(/^export\s+\*(?:\s+as\s+[A-Za-z0-9_$]+)?\s+from\s+["'][^"']+["'];?\s*\n?/gm, "");
 
     // Strip leading `export ` keyword on declarations
     src = src.replace(/^export\s+(?=(?:function|async\s+function|const|let|var|class)\b)/gm, "");
@@ -142,10 +143,10 @@ function checkDuplicateTopLevelDecls(bundled) {
 }
 
 /**
- * Build the single-file QuickJS bundle at src/main.js.
- * @returns {void}
+ * Build the single-file QuickJS bundle string deterministically with LF line endings.
+ * @returns {{ out: string, bundledCount: number }}
  */
-function main() {
+export function buildBundleString() {
     /** @type {string[]} */
     const parts = [
         "// GENERATED FILE — DO NOT EDIT DIRECTLY. Edit src/engine/*, src/ui/*, src/entry.js and run `node scripts/bundle.mjs`.",
@@ -167,12 +168,36 @@ function main() {
         }
     }
 
-    const out = parts.join("\n");
+    const out = parts.join("\n").replace(/\r\n/g, "\n").replace(/\n*$/, "\n");
     checkDuplicateTopLevelDecls(out);
+    return { out, bundledCount };
+}
 
+/**
+ * Build or check the single-file QuickJS bundle at src/main.js.
+ * @returns {void}
+ */
+function main() {
+    const checkMode = process.argv.includes("--check");
+    const { out, bundledCount } = buildBundleString();
     const outPath = path.join(ROOT, "src/main.js");
+
+    if (checkMode) {
+        const expectedBuf = Buffer.from(out, "utf8");
+        const actualBuf = fs.existsSync(outPath) ? fs.readFileSync(outPath) : null;
+        if (!actualBuf || !actualBuf.equals(expectedBuf)) {
+            console.error("src/main.js is stale; run npm run bundle");
+            process.exitCode = 1;
+            return;
+        }
+        console.log(`Bundle up to date (${bundledCount} modules, ${expectedBuf.byteLength} bytes).`);
+        return;
+    }
+
     fs.writeFileSync(outPath, out, "utf8");
     console.log(`Bundled ${bundledCount} modules -> ${outPath} (${Buffer.byteLength(out, "utf8")} bytes)`);
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+    main();
+}

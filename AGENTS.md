@@ -16,7 +16,7 @@ Check `kits.uppercut-labs.com/llms-full.txt` before hand-rolling shared utilitie
 ## 3. Code Style & Automated Gates
 Run all checks before committing:
 - **Checked JavaScript (`JS001–JS029`):**
-  - `npm run check` (`format:check` + `tsc --noEmit` + `eslint . --max-warnings 0` + `node --test tests/*.test.mjs`).
+  - `npm run check` (`bundle:check` + `format:check` + `tsc --noEmit` + `eslint . --max-warnings 0` + `node --test tests/*.test.mjs`).
   - Use explicit JSDoc `@typedef` / `@param` / `@returns` / `@type` contracts (`tsconfig.json` `checkJs: true`, `strict: true`).
   - Keep `prefer-const` off: use `const` when the exposed graph is intended immutable, and `let` for deliberate local mutation.
   - Exhaustive union switches end with `assertNever(value)` (`JS007`).
