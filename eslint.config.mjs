@@ -107,4 +107,21 @@ export default [
             "no-empty": ["error", { allowEmptyCatch: true }],
         },
     },
+    {
+        files: ["tests/smoke/**/*.js"],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: "module",
+            globals: {
+                ...globals.es2022,
+            },
+        },
+        rules: {
+            "prefer-const": "off",
+            "no-var": "error",
+            eqeqeq: ["error", "always"],
+            "no-unused-vars": ["error", { argsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }],
+            "no-empty": ["error", { allowEmptyCatch: true }],
+        },
+    },
 ];
