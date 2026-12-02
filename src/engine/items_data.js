@@ -1,6 +1,18 @@
 // Static metadata registry ported from sim/core/src/items_gen.rs, blinds.rs, decks.rs, stakes.rs.
 // Zero copyrighted text — localized names/descriptions are loaded from balatro_data.js at runtime.
 
+/** @typedef {import("./contracts.js").Enhancement} Enhancement */
+/** @typedef {import("./contracts.js").EnhancementDef} EnhancementDef */
+/** @typedef {import("./contracts.js").JokerDef} JokerDef */
+/** @typedef {import("./contracts.js").ConsumableDef} ConsumableDef */
+/** @typedef {import("./contracts.js").VoucherDef} VoucherDef */
+/** @typedef {import("./contracts.js").BoosterDef} BoosterDef */
+/** @typedef {import("./contracts.js").TagDef} TagDef */
+/** @typedef {import("./contracts.js").BlindDef} BlindDef */
+/** @typedef {import("./contracts.js").DeckDef} DeckDef */
+/** @typedef {import("./contracts.js").StakeDef} StakeDef */
+
+/** @type {readonly Enhancement[]} */
 export const ENHANCED_POOL = [
     "m_bonus",
     "m_mult",
@@ -12,6 +24,7 @@ export const ENHANCED_POOL = [
     "m_lucky",
 ];
 
+/** @type {Record<Enhancement, EnhancementDef>} */
 export const ENHANCEMENTS = {
     m_bonus: { id: "m_bonus", name: "Bonus Card", gx: 1, gy: 1 },
     m_mult:  { id: "m_mult",  name: "Mult Card",  gx: 2, gy: 1 },
@@ -23,6 +36,7 @@ export const ENHANCEMENTS = {
     m_lucky: { id: "m_lucky", name: "Lucky Card", gx: 4, gy: 1 },
 };
 
+/** @type {readonly JokerDef[]} */
 export const JOKER_DEFS = [
   {
     "id": "j_joker",
@@ -2645,6 +2659,7 @@ export const JOKER_DEFS = [
   }
 ];
 
+/** @type {readonly ConsumableDef[]} */
 export const TAROT_DEFS = [
   {
     "id": "c_fool",
@@ -2968,6 +2983,7 @@ export const TAROT_DEFS = [
   }
 ];
 
+/** @type {readonly ConsumableDef[]} */
 export const PLANET_DEFS = [
   {
     "id": "c_mercury",
@@ -3166,6 +3182,7 @@ export const PLANET_DEFS = [
   }
 ];
 
+/** @type {readonly ConsumableDef[]} */
 export const SPECTRAL_DEFS = [
   {
     "id": "c_familiar",
@@ -3419,6 +3436,7 @@ export const SPECTRAL_DEFS = [
   }
 ];
 
+/** @type {readonly VoucherDef[]} */
 export const VOUCHER_DEFS = [
   {
     "id": "v_overstock_norm",
@@ -3774,6 +3792,7 @@ export const VOUCHER_DEFS = [
   }
 ];
 
+/** @type {readonly BoosterDef[]} */
 export const BOOSTER_DEFS = [
   {
     "id": "p_arcana_normal_1",
@@ -4129,6 +4148,7 @@ export const BOOSTER_DEFS = [
   }
 ];
 
+/** @type {readonly TagDef[]} */
 export const TAG_DEFS = [
   {
     "id": "tag_uncommon",
@@ -4324,6 +4344,7 @@ export const TAG_DEFS = [
   }
 ];
 
+/** @type {readonly BlindDef[]} */
 export const BLIND_DEFS = [
   {
     "id": "bl_small",
@@ -4699,6 +4720,7 @@ export const BLIND_DEFS = [
   }
 ];
 
+/** @type {readonly DeckDef[]} */
 export const DECK_DEFS = [
   {
     "id": "b_red",
@@ -4854,6 +4876,7 @@ export const DECK_DEFS = [
   }
 ];
 
+/** @type {readonly StakeDef[]} */
 export const STAKE_DEFS = [
   {
     "id": "stake_white",
@@ -4913,26 +4936,33 @@ export const STAKE_DEFS = [
   }
 ];
 
+/** @type {Record<string, JokerDef>} */
 export const JOKER_BY_ID = Object.create(null);
 for (let i = 0; i < JOKER_DEFS.length; i++) JOKER_BY_ID[JOKER_DEFS[i].id] = JOKER_DEFS[i];
 
+/** @type {Record<string, ConsumableDef>} */
 export const CONSUMABLE_BY_ID = Object.create(null);
 for (let i = 0; i < TAROT_DEFS.length; i++) CONSUMABLE_BY_ID[TAROT_DEFS[i].id] = TAROT_DEFS[i];
 for (let i = 0; i < PLANET_DEFS.length; i++) CONSUMABLE_BY_ID[PLANET_DEFS[i].id] = PLANET_DEFS[i];
 for (let i = 0; i < SPECTRAL_DEFS.length; i++) CONSUMABLE_BY_ID[SPECTRAL_DEFS[i].id] = SPECTRAL_DEFS[i];
 
+/** @type {Record<string, VoucherDef>} */
 export const VOUCHER_BY_ID = Object.create(null);
 for (let i = 0; i < VOUCHER_DEFS.length; i++) VOUCHER_BY_ID[VOUCHER_DEFS[i].id] = VOUCHER_DEFS[i];
 
+/** @type {Record<string, BoosterDef>} */
 export const BOOSTER_BY_ID = Object.create(null);
 for (let i = 0; i < BOOSTER_DEFS.length; i++) BOOSTER_BY_ID[BOOSTER_DEFS[i].id] = BOOSTER_DEFS[i];
 
+/** @type {Record<string, TagDef>} */
 export const TAG_BY_ID = Object.create(null);
 for (let i = 0; i < TAG_DEFS.length; i++) TAG_BY_ID[TAG_DEFS[i].id] = TAG_DEFS[i];
 
+/** @type {Record<string, BlindDef>} */
 export const BLIND_BY_ID = Object.create(null);
 for (let i = 0; i < BLIND_DEFS.length; i++) BLIND_BY_ID[BLIND_DEFS[i].id] = BLIND_DEFS[i];
 
+/** @type {Record<string, DeckDef>} */
 export const DECK_BY_ID = Object.create(null);
 for (let i = 0; i < DECK_DEFS.length; i++) DECK_BY_ID[DECK_DEFS[i].id] = DECK_DEFS[i];
 DECK_BY_ID["b_challenge"] = { id: "b_challenge", name: "Challenge Deck", backGx: 0, backGy: 4, config: {} };

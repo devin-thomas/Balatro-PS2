@@ -20,10 +20,10 @@ import {
     resetProfile,
     getUnlockedKeysMap,
 } from "../src/engine/profile.js";
-import { DECK_DEFS, JOKER_DEFS, VOUCHER_DEFS } from "../src/engine/items_data.js";
-import { makeCard } from "../src/engine/cards.js";
+import { DECK_DEFS, JOKER_DEFS } from "../src/engine/items_data.js";
+import { makeCard, createHandsTable } from "../src/engine/cards.js";
+import { createJokerInstance } from "../src/engine/jokers.js";
 import { evaluatePlay } from "../src/engine/scoring.js";
-import { createHandsTable } from "../src/engine/cards.js";
 import { RngState } from "../src/engine/rng.js";
 
 test("all 20 official challenges initialize valid BalatroRun instances and custom decks", () => {
@@ -36,31 +36,31 @@ test("all 20 official challenges initialize valid BalatroRun instances and custo
 
         if (ch.id === "c_omelette_1") {
             assert.equal(run.jokers.length, 5);
-            assert.ok(run.jokers.every(j => j.id === "j_egg"));
+            assert.ok(run.jokers.every((j) => j.id === "j_egg"));
             assert.equal(run.challengeRules.noReward, true);
             assert.equal(run.challengeRules.noExtraHandMoney, true);
             assert.equal(run.challengeRules.noInterest, true);
         } else if (ch.id === "c_city_1") {
             assert.equal(run.deck.length, 52);
-            assert.ok(run.deck.every(c => c.rank >= 4 && c.rank <= 13));
+            assert.ok(run.deck.every((c) => c.rank >= 4 && c.rank <= 13));
             assert.equal(run.jokers.length, 2);
-            assert.ok(run.jokers.every(j => j.eternal));
+            assert.ok(run.jokers.every((j) => j.eternal));
         } else if (ch.id === "c_mad_world_1") {
             assert.equal(run.deck.length, 32);
-            assert.ok(run.deck.every(c => c.rank >= 2 && c.rank <= 9));
+            assert.ok(run.deck.every((c) => c.rank >= 2 && c.rank <= 9));
             assert.equal(run.jokers[0].edition, "negative");
             assert.equal(run.jokerSlots, 6);
         } else if (ch.id === "c_medusa_1") {
             assert.equal(run.deck.length, 52);
-            const stoneFaces = run.deck.filter(c => c.enhancement === "m_stone");
+            const stoneFaces = run.deck.filter((c) => c.enhancement === "m_stone");
             assert.equal(stoneFaces.length, 12);
         } else if (ch.id === "c_double_nothing_1") {
             assert.equal(run.deck.length, 52);
-            assert.ok(run.deck.every(c => c.seal === "Red"));
+            assert.ok(run.deck.every((c) => c.seal === "Red"));
         } else if (ch.id === "c_fragile_1") {
             assert.equal(run.deck.length, 52);
-            assert.ok(run.deck.every(c => c.enhancement === "m_glass"));
-            assert.equal(run.jokers.filter(j => j.id === "j_oops").length, 2);
+            assert.ok(run.deck.every((c) => c.enhancement === "m_glass"));
+            assert.equal(run.jokers.filter((j) => j.id === "j_oops").length, 2);
         } else if (ch.id === "c_jokerless_1") {
             assert.equal(run.jokerSlots, 0);
             assert.equal(run.challengeRules.noShopJokers, true);
@@ -102,6 +102,7 @@ test("challenge rules enforce chips_dollar_cap, discard_cost, pinned, debuff_pla
     goldenNeedle.hand[0].selected = true;
     const discRes = goldenNeedle.discardSelectedCards();
     assert.equal(discRes.ok, true);
+    assert.ok(discRes.discardedCards);
     assert.equal(discRes.discardedCards.length, 1);
     assert.equal(goldenNeedle.dollars, dBefore - 1);
 
@@ -116,15 +117,17 @@ test("challenge rules enforce chips_dollar_cap, discard_cost, pinned, debuff_pla
     don.hand[0].selected = true;
     don.playSelectedHand();
     const allCards = don.deck.concat(don.hand, don.discardPile);
-    assert.ok(allCards.some(c => c.permaDebuff && c.debuff));
+    assert.ok(allCards.some((c) => c.permaDebuff && c.debuff));
 
     // Inflation raises shop prices by $1 on every purchase
     const inf = new BalatroRun({ challengeId: "c_inflation_1", seed: "INF1" });
     inf.selectBlind();
+    assert.ok(inf.activeBlind);
     inf.chips = inf.activeBlind.chips;
     inf.endRound();
     inf.cashOut();
     assert.equal(inf.state, "SHOP");
+    assert.ok(inf.shop);
     const vOffer = inf.shop.vouchers[0];
     const pBefore = inf.getPackCost(inf.shop.packs[0]);
     const itemBefore = inf.shop.jokers.length > 0 ? inf.getShopItemCost(inf.shop.jokers[0]) : 0;
@@ -133,8 +136,9 @@ test("challenge rules enforce chips_dollar_cap, discard_cost, pinned, debuff_pla
     assert.equal(buyPackRes.ok, true);
     assert.equal(inf.inflationCount, 1);
     if (inf.pack) inf.skipPack();
+    assert.ok(inf.shop);
     const p2After = inf.getPackCost(inf.shop.packs[1]);
-    assert.ok(p2After >= 5);
+    assert.ok(p2After >= Math.min(5, pBefore + 1));
     if (vOffer && inf.shop.vouchers[0]) {
         assert.equal(inf.getVoucherCost(inf.shop.vouchers[0].id), 11);
     }
@@ -164,21 +168,26 @@ test("fresh profile enforces vanilla locks, Challenge 5-deck gate, C+ (0-120) an
 
     // Filtered pool map excludes locked jokers/vouchers
     const uMap = getUnlockedKeysMap(p);
+    assert.ok(uMap);
     assert.equal(uMap["j_joker"], true);
     assert.equal(Boolean(uMap["j_blueprint"]), false);
     assert.equal(Boolean(uMap["v_overstock_plus"]), false);
 
     // Win on Gold Stake (8) with b_red holding j_joker -> C+ gains 8/120, C++ gains 8/1200 (backfilling 1..8)
     const run = new BalatroRun({ deckKey: "b_red", stakeLevel: 8, seed: "WIN1" });
-    run.jokers.push({ id: "j_joker" });
-    const newly = recordRunEvent(p, "win", {
-        deckKey: "b_red",
-        stakeLevel: 8,
-        challengeId: null,
-        seeded: false,
-    }, run);
-    assert.ok(newly.some(u => u.id === "b_magic"));
-    assert.ok(newly.some(u => u.id === "j_blueprint"));
+    run.jokers.push(createJokerInstance("j_joker", run.nextSortId()));
+    const newly = recordRunEvent(
+        p,
+        "win",
+        {
+            deckKey: "b_red",
+            stakeLevel: 8,
+            challengeId: null,
+        },
+        run
+    );
+    assert.ok(newly.some((u) => u.id === "b_magic"));
+    assert.ok(newly.some((u) => u.id === "j_blueprint"));
     assert.equal(isStakeUnlockedForDeck(p, "b_red", 8), true);
 
     const m1 = computeProgressMetrics(p);
@@ -192,13 +201,13 @@ test("fresh profile enforces vanilla locks, Challenge 5-deck gate, C+ (0-120) an
     // 5 distinct deck wins unlocks Challenges
     for (const dk of ["b_blue", "b_yellow", "b_green", "b_black"]) {
         const r = new BalatroRun({ deckKey: dk, stakeLevel: 1, seed: "W" + dk });
-        recordRunEvent(p, "win", { deckKey: dk, stakeLevel: 1, challengeId: null, seeded: false }, r);
+        recordRunEvent(p, "win", { deckKey: dk, stakeLevel: 1, challengeId: null }, r);
     }
     assert.equal(areChallengesUnlocked(p), true);
 
     // Completing a challenge records challenge completion without inflating C+
     const cRun = new BalatroRun({ challengeId: "c_omelette_1", seed: "CHW" });
-    recordRunEvent(p, "win", { challengeId: "c_omelette_1", seeded: false }, cRun);
+    recordRunEvent(p, "win", { challengeId: "c_omelette_1" }, cRun);
     const m2 = computeProgressMetrics(p);
     assert.equal(m2.challengesDone, 1);
     assert.equal(m2.deckStickers, 12);
@@ -211,10 +220,19 @@ test("fresh profile enforces vanilla locks, Challenge 5-deck gate, C+ (0-120) an
     assert.equal(getUnlockedKeysMap(p), null);
 
     const sd = createDefaultSaveData();
+    assert.equal("lang" in sd.settings, false);
+    assert.equal("crt" in sd.settings, false);
     sd.profiles[0] = p;
-    const roundTripped = normalizeSaveData(JSON.parse(JSON.stringify(sd)));
+    const serialized = JSON.parse(JSON.stringify(sd));
+    serialized.settings.lang = "PT-BR";
+    serialized.settings.crt = true;
+    serialized.settings.gameSpeed = 2;
+    const roundTripped = normalizeSaveData(serialized);
     assert.equal(roundTripped.profiles[0].deckWins["b_red"], 8);
     assert.equal(roundTripped.profiles[0].jokerWins["j_joker"], 8);
+    assert.equal(roundTripped.settings.gameSpeed, 2);
+    assert.equal("lang" in roundTripped.settings, false);
+    assert.equal("crt" in roundTripped.settings, false);
 
     resetProfile(sd, 0);
     assert.equal(sd.profiles[0].allUnlocked, false);

@@ -9,21 +9,21 @@ echo.
 
 where python >nul 2>nul
 if %errorlevel% neq 0 (
-    echo [ERRO / ERROR] Python 3 nao encontrado no PATH.
+    echo [ERROR] Python 3 not found in PATH.
     pause
     exit /b 1
 )
 
 where ffmpeg >nul 2>nul
 if %errorlevel% neq 0 (
-    echo [ERRO / ERROR] FFmpeg nao encontrado no PATH.
+    echo [ERROR] FFmpeg not found in PATH.
     pause
     exit /b 1
 )
 
-python -c "import numpy, PIL, pycdlib" >nul 2>nul
+python -c "import numpy, PIL, pycdlib, uppercut_iso9660, uppercut_subprocess_runner, uppercut_pixel_art_sheets" >nul 2>nul
 if %errorlevel% neq 0 (
-    echo Instalando dependencias Python / Installing Python packages...
+    echo Installing Python dependencies...
     python -m pip install -r requirements.txt
 )
 

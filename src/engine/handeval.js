@@ -2,12 +2,28 @@
 
 import { SUITS, HAND_LIST, cardIsSuitFlush, cardGetNominal } from "./cards.js";
 
+/** @typedef {import("./contracts.js").Card} Card */
+/** @typedef {import("./contracts.js").EvalMods} EvalMods */
+/** @typedef {import("./contracts.js").HandType} HandType */
+/** @typedef {import("./contracts.js").PokerHandEval} PokerHandEval */
+/** @typedef {import("./contracts.js").PokerHandInfo} PokerHandInfo */
+
+/**
+ * @param {Card} card
+ * @returns {number | null}
+ */
 function getCardEvalId(card) {
     if (card.enhancement === "m_stone") return null;
     return card.rank;
 }
 
+/**
+ * @param {number} num
+ * @param {readonly Card[]} hand
+ * @returns {number[][]}
+ */
 export function getXSame(num, hand) {
+    /** @type {number[][]} */
     const vals = [];
     for (let i = 0; i <= 14; i++) vals.push([]);
     for (let i = hand.length - 1; i >= 0; i--) {
@@ -23,6 +39,7 @@ export function getXSame(num, hand) {
             vals[idI] = curr;
         }
     }
+    /** @type {number[][]} */
     const ret = [];
     for (let i = vals.length - 1; i >= 1; i--) {
         if (vals[i].length > 0) {
@@ -32,6 +49,11 @@ export function getXSame(num, hand) {
     return ret;
 }
 
+/**
+ * @param {readonly Card[]} hand
+ * @param {EvalMods} [mods]
+ * @returns {number[][]}
+ */
 export function getFlush(hand, mods) {
     const fourFingers = !!(mods && mods.fourFingers);
     const smeared = !!(mods && mods.smeared);
@@ -39,6 +61,7 @@ export function getFlush(hand, mods) {
     if (hand.length > 5 || hand.length < need) return [];
     for (let s = 0; s < SUITS.length; s++) {
         const suit = SUITS[s];
+        /** @type {number[]} */
         const t = [];
         for (let i = 0; i < hand.length; i++) {
             if (cardIsSuitFlush(hand[i], suit, smeared)) {
@@ -50,12 +73,18 @@ export function getFlush(hand, mods) {
     return [];
 }
 
+/**
+ * @param {readonly Card[]} hand
+ * @param {EvalMods} [mods]
+ * @returns {number[][]}
+ */
 export function getStraight(hand, mods) {
     const fourFingers = !!(mods && mods.fourFingers);
     const canSkip = !!(mods && mods.shortcut);
     const need = 5 - (fourFingers ? 1 : 0);
     if (hand.length > 5 || hand.length < need) return [];
 
+    /** @type {number[][]} */
     const ids = [];
     for (let i = 0; i <= 14; i++) ids.push([]);
     for (let i = 0; i < hand.length; i++) {
@@ -65,6 +94,7 @@ export function getStraight(hand, mods) {
         }
     }
 
+    /** @type {number[]} */
     let t = [];
     let straightLength = 0;
     let straight = false;
@@ -93,6 +123,10 @@ export function getStraight(hand, mods) {
     return [t];
 }
 
+/**
+ * @param {readonly Card[]} hand
+ * @returns {number[][]}
+ */
 export function getHighest(hand) {
     let highest = -1;
     for (let i = 0; i < hand.length; i++) {
@@ -109,6 +143,11 @@ export function getHighest(hand) {
     return highest >= 0 && hand.length > 0 ? [[highest]] : [];
 }
 
+/**
+ * @param {readonly Card[]} hand
+ * @param {EvalMods} [mods]
+ * @returns {PokerHandEval}
+ */
 export function evaluatePokerHand(hand, mods) {
     const five = getXSame(5, hand);
     const four = getXSame(4, hand);
@@ -118,10 +157,17 @@ export function evaluatePokerHand(hand, mods) {
     const straight = getStraight(hand, mods);
     const highest = getHighest(hand);
 
+    /** @type {Record<string, number[][]>} */
     const results = Object.create(null);
     for (let i = 0; i < HAND_LIST.length; i++) results[HAND_LIST[i]] = [];
+    /** @type {HandType | null} */
     let top = null;
 
+    /**
+     * @param {HandType} ht
+     * @param {number[][]} groups
+     * @returns {void}
+     */
     function setGroup(ht, groups) {
         if (groups.length > 0 && top === null) top = ht;
         results[ht] = groups;
@@ -168,6 +214,11 @@ export function evaluatePokerHand(hand, mods) {
     return { top, results };
 }
 
+/**
+ * @param {readonly Card[]} hand
+ * @param {EvalMods} [mods]
+ * @returns {PokerHandInfo}
+ */
 export function getPokerHandInfo(hand, mods) {
     const pokerHands = evaluatePokerHand(hand, mods);
     for (let i = 0; i < HAND_LIST.length; i++) {

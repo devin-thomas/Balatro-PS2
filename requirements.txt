@@ -1,3 +1,11 @@
 numpy>=1.24.0
 Pillow>=10.0.0
 pycdlib>=1.14.0
+uppercut-iso9660>=1.0.0
+uppercut-ps2-disc-logo>=1.0.0
+uppercut-subprocess-runner>=1.0.0
+uppercut-pixel-art-sheets>=1.0.0
+uppercut-contact-sheet>=1.0.0
+uppercut-pcsx2-pine>=1.0.0
+uppercut-windows-window-capture>=1.0.0
+uppercut-scratch-runs @ git+https://github.com/uppercut-labs/py-kit@5ea5d1263cb123ac1254f623d3fb9811b9c92fa0#subdirectory=packages/uppercut-scratch-runs

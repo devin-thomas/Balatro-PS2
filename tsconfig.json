@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "noUncheckedIndexedAccess": false,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "allowSyntheticDefaultImports": true
+  },
+  "include": [
+    "types/**/*.d.ts",
+    "src/entry.js",
+    "src/engine/**/*.js",
+    "src/ui/**/*.js",
+    "web/**/*.js",
+    "scripts/**/*.mjs",
+    "tests/**/*.mjs"
+  ],
+  "exclude": [
+    "src/main.js",
+    "node_modules",
+    "build",
+    "tests/oracle_dump"
+  ]
+}

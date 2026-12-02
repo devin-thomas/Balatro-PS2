@@ -18,6 +18,43 @@ import {
     runOnDebuffedHandHooks,
 } from "./jokers.js";
 
+/** @typedef {import("./contracts.js").Card} Card */
+/** @typedef {import("./contracts.js").JokerInstance} JokerInstance */
+/** @typedef {import("./contracts.js").HandsTable} HandsTable */
+/** @typedef {import("./contracts.js").ActiveBlind} ActiveBlind */
+/** @typedef {import("./contracts.js").EvalMods} EvalMods */
+/** @typedef {import("./contracts.js").HandType} HandType */
+/** @typedef {import("./contracts.js").JokerEnv} JokerEnv */
+/** @typedef {import("./contracts.js").JokerOutbox} JokerOutbox */
+/** @typedef {import("./contracts.js").HandEvalContext} HandEvalContext */
+/** @typedef {import("./contracts.js").ScoringEvent} ScoringEvent */
+/** @typedef {import("./contracts.js").PlayResult} PlayResult */
+/** @typedef {import("./contracts.js").RngState} RngState */
+
+/**
+ * @typedef {object} EvaluatePlayContext
+ * @property {Card[]} play
+ * @property {Card[]} held
+ * @property {JokerInstance[]} jokers
+ * @property {HandsTable} handsTable
+ * @property {RngState} rng
+ * @property {ActiveBlind | null} blind
+ * @property {HandType} mostPlayed
+ * @property {{ value: number }} dollarsRef
+ * @property {EvalMods} mods
+ * @property {number} probNormal
+ * @property {boolean} balance
+ * @property {boolean} [chipsDollarCap]
+ * @property {JokerEnv} env
+ * @property {JokerOutbox} out
+ */
+
+/**
+ * @param {Card} card
+ * @param {number} probNormal
+ * @param {RngState} rng
+ * @returns {{ eff: { chips: number, mult: number, xMult: number, pDollars: number, edChips: number, edMult: number, edXMult: number }, luckyTrigger: boolean }}
+ */
 function evalCardPlay(card, probNormal, rng) {
     const eff = {
         chips: 0,
@@ -59,12 +96,20 @@ function evalCardPlay(card, probNormal, rng) {
     return { eff, luckyTrigger };
 }
 
+/**
+ * @param {Card} card
+ * @returns {{ xMult: number }}
+ */
 function evalCardHeld(card) {
     if (card.debuff) return { xMult: 0 };
     if (card.enhancement === "m_steel") return { xMult: 1.5 };
     return { xMult: 0 };
 }
 
+/**
+ * @param {EvaluatePlayContext} ctx
+ * @returns {PlayResult}
+ */
 export function evaluatePlay(ctx) {
     const {
         play,
@@ -114,9 +159,12 @@ export function evaluatePlay(ctx) {
 
     let handChips = 0;
     let mult = 0;
+    /** @type {number[]} */
     const destroyed = [];
+    /** @type {ScoringEvent[]} */
     const events = [];
 
+    /** @type {HandEvalContext} */
     const hCtx = {
         fullHand: play,
         scoring: scoring,
@@ -126,6 +174,12 @@ export function evaluatePlay(ctx) {
         handsTable: handsTable,
     };
 
+    /**
+     * @param {number} idx
+     * @param {boolean} pareidolia
+     * @param {boolean} smeared
+     * @returns {void}
+     */
     function redebuffPlayCard(idx, pareidolia, smeared) {
         play[idx].debuff = isCardDebuffedByBlind(blind, play[idx], pareidolia, smeared);
         play[idx].playedThisAnte = false;
@@ -304,7 +358,7 @@ export function evaluatePlay(ctx) {
             }
         }
         if (destroyed.length > 0) {
-            const dCards = destroyed.map(i => play[i]);
+            const dCards = destroyed.map((i) => play[i]);
             runOnCardsDestroyedHooks(jokers, dCards);
         }
     } else {

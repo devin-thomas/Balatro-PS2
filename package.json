@@ -1,0 +1,32 @@
+{
+  "name": "balatro-ps2",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "English-first PlayStation 2 port of Balatro on AthenaEnv QuickJS with BYOG CLI and Web ISO builders.",
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "serve:web": "node scripts/serve-web.mjs",
+    "format": "prettier --write \"src/entry.js\" \"src/engine/**/*.js\" \"src/ui/**/*.js\" \"web/**/*.js\" \"scripts/**/*.mjs\" \"tests/**/*.mjs\" \"index.html\" \"web/styles.css\"",
+    "format:check": "prettier --check \"src/entry.js\" \"src/engine/**/*.js\" \"src/ui/**/*.js\" \"web/**/*.js\" \"scripts/**/*.mjs\" \"tests/**/*.mjs\" \"index.html\" \"web/styles.css\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "node --test tests/*.test.mjs",
+    "test:web": "node tests/web-qa.mjs",
+    "check": "npm run format:check && npm run typecheck && npm run lint && npm test"
+  },
+  "dependencies": {
+    "@uppercut-labs/static-file-server": "^1.0.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^26.6.11",
+    "@uppercut-labs/browser-qa-harness": "^1.0.0",
+    "@uppercut-labs/emulator-session": "^1.1.2",
+    "eslint": "^9.39.0",
+    "globals": "^16.5.0",
+    "playwright-core": "^1.57.0",
+    "prettier": "^3.7.4",
+    "typescript": "^5.9.3"
+  }
+}

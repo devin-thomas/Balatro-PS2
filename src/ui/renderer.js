@@ -1,35 +1,221 @@
 // AthenaEnv PS2 low-level graphics, audio, localization, and sprite rendering layer.
 // Zero per-frame Color.new allocations so PS2 / PCSX2 runs cleanly at 60 FPS.
 
+import { assertNever } from "../engine/contracts.js";
 import { SUIT_ROW } from "../engine/cards.js";
-import {
-    ENHANCEMENTS,
-    DECK_BY_ID,
-    BLIND_BY_ID,
-    STAKE_DEFS,
-} from "../engine/items_data.js";
-import { DECK_UNLOCK_DESC_EN, DECK_UNLOCK_DESC_PT } from "../engine/profile.js";
+import { ENHANCEMENTS, DECK_BY_ID, BLIND_BY_ID, STAKE_DEFS } from "../engine/items_data.js";
+import { DECK_UNLOCK_DESC_EN } from "../engine/profile.js";
 import { formatChallengeRuleText } from "../engine/challenges.js";
 
-export const UI_TITLE      = 0;
-export const UI_NEW_RUN    = 1;
-export const UI_OPTIONS    = 2;
-export const UI_COLLECTION = 3;
-export const UI_IN_RUN     = 4;
-export const UI_PAUSE      = 5;
-export const UI_RUN_INFO   = 6;
-export const UI_DECK_VIEW  = 7;
-export const UI_PROFILE    = 8;
+/** @typedef {import("../engine/contracts.js").Suit} Suit */
+/** @typedef {import("../engine/contracts.js").Enhancement} Enhancement */
+/** @typedef {import("../engine/contracts.js").CardEdition} CardEdition */
+/** @typedef {import("../engine/contracts.js").JokerEdition} JokerEdition */
+/** @typedef {import("../engine/contracts.js").Seal} Seal */
+/** @typedef {import("../engine/contracts.js").HandType} HandType */
+/** @typedef {import("../engine/contracts.js").Card} Card */
+/** @typedef {import("../engine/contracts.js").JokerInstance} JokerInstance */
+/** @typedef {import("../engine/contracts.js").ConsumableInstance} ConsumableInstance */
+/** @typedef {import("../engine/contracts.js").VoucherDef} VoucherDef */
+/** @typedef {import("../engine/contracts.js").BoosterDef} BoosterDef */
+/** @typedef {import("../engine/contracts.js").TagDef} TagDef */
+/** @typedef {import("../engine/contracts.js").BlindDef} BlindDef */
+/** @typedef {import("../engine/contracts.js").EnhancementDef} EnhancementDef */
+/** @typedef {import("../engine/contracts.js").ChallengeRuleSpec} ChallengeRuleSpec */
+/** @typedef {import("../engine/contracts.js").ChallengeRuleLocEntry} ChallengeRuleLocEntry */
+/** @typedef {import("../engine/contracts.js").SaveData} SaveData */
+/** @typedef {import("../engine/contracts.js").ProfileSlot} ProfileSlot */
+/** @typedef {import("../engine/contracts.js").ScoringEvent} ScoringEvent */
+/** @typedef {import("../engine/contracts.js").BalatroRun} BalatroRun */
 
+/**
+ * @typedef {object} LocEntry
+ * @property {string} id
+ * @property {string} [name]
+ * @property {string} [name_en]
+ * @property {readonly string[]} [desc]
+ * @property {readonly string[]} [desc_en]
+ * @property {readonly string[]} [unlock]
+ * @property {readonly string[]} [unlock_en]
+ * @property {readonly string[]} [en]
+ * @property {HandType | string} [hand_type]
+ */
+
+/**
+ * @typedef {object} LocSources
+ * @property {readonly LocEntry[]} [pokerHands]
+ * @property {readonly LocEntry[]} [decks]
+ * @property {readonly LocEntry[]} [blinds]
+ * @property {Record<string, LocEntry>} [enhancements]
+ * @property {readonly LocEntry[]} [jokers]
+ * @property {readonly LocEntry[]} [tarots]
+ * @property {readonly LocEntry[]} [planets]
+ * @property {readonly LocEntry[]} [spectrals]
+ * @property {readonly LocEntry[]} [vouchers]
+ * @property {readonly LocEntry[]} [boosters]
+ * @property {readonly LocEntry[]} [tags]
+ * @property {readonly LocEntry[]} [stakes]
+ * @property {readonly LocEntry[]} [challenges]
+ * @property {Record<string, ChallengeRuleLocEntry>} [challengeRules]
+ */
+
+/**
+ * @typedef {object} ScoringAnimState
+ * @property {Card[]} playedCards
+ * @property {ScoringEvent[]} events
+ * @property {number} eventIdx
+ * @property {number} tick
+ * @property {number} roundScore
+ * @property {number} targetScore
+ * @property {number} curChips
+ * @property {number} curMult
+ * @property {HandType} handType
+ * @property {number} level
+ * @property {number} score
+ * @property {boolean} debuffedHand
+ * @property {string} popLabel
+ * @property {number} popX
+ * @property {number} popY
+ * @property {AthenaColor} popColor
+ * @property {boolean} finished
+ */
+
+/**
+ * @typedef {object} DiscardAnimCardSnap
+ * @property {number} uid
+ * @property {Card} card
+ * @property {number} idx
+ * @property {boolean} selected
+ */
+
+/**
+ * @typedef {object} DiscardAnimState
+ * @property {"out" | "in"} phase
+ * @property {number} timer
+ * @property {DiscardAnimCardSnap[]} prevHand
+ * @property {Record<number, boolean>} newUids
+ * @property {number} earnedDollars
+ */
+
+/**
+ * @typedef {object} UnlockToast
+ * @property {string} id
+ * @property {string} kind
+ */
+
+/**
+ * @typedef {object} UiState
+ * @property {number} screen
+ * @property {number} prevScreen
+ * @property {BalatroRun | null} run
+ * @property {number} gameSpeed
+ * @property {boolean} musicEnabled
+ * @property {boolean} sfxEnabled
+ * @property {boolean} highContrast
+ * @property {boolean} showRunStickers
+ * @property {SaveData | null} saveData
+ * @property {ProfileSlot | null} profile
+ * @property {string} saveStatus
+ * @property {number} profileCur
+ * @property {boolean} profileConfirmReset
+ * @property {UnlockToast[]} unlockToasts
+ * @property {number} titleCursor
+ * @property {number} newRunTab
+ * @property {number} challengeIdx
+ * @property {number} setupRow
+ * @property {number} selectedDeckIdx
+ * @property {number} selectedStakeLevel
+ * @property {boolean} seededMode
+ * @property {string[]} seedChars
+ * @property {number} seedCharPos
+ * @property {boolean} seedEditing
+ * @property {number} optionsCursor
+ * @property {number} colTab
+ * @property {number} colCursor
+ * @property {number} colScroll
+ * @property {number} runInfoTab
+ * @property {number} deckViewTab
+ * @property {number} focusZone
+ * @property {number} handCursor
+ * @property {number} jokerCursor
+ * @property {number} consCursor
+ * @property {boolean} reorderMode
+ * @property {number} shopFocus
+ * @property {number} shopCardCursor
+ * @property {number} shopVoucherCursor
+ * @property {number} shopPackCursor
+ * @property {number} packFocus
+ * @property {number} packCursor
+ * @property {string} bannerText
+ * @property {AthenaColor | null} bannerColor
+ * @property {number} bannerTimer
+ * @property {ScoringAnimState | null} scoringAnim
+ * @property {DiscardAnimState | null} discardAnim
+ * @property {number} stickCooldown
+ * @property {number} bgTime
+ * @property {string} currentBgmName
+ */
+
+/**
+ * @typedef {object} NavAdapter
+ * @property {(pad: AthenaPad) => boolean} left
+ * @property {(pad: AthenaPad) => boolean} right
+ * @property {(pad: AthenaPad) => boolean} up
+ * @property {(pad: AthenaPad) => boolean} down
+ */
+
+/** @typedef {"cross" | "circle" | "square" | "triangle" | "l1" | "r1" | "l2" | "r2" | "start" | "select" | "left" | "right" | "up" | "down"} PadIconKey */
+
+/**
+ * @typedef {object} PadIconCoord
+ * @property {number} gx
+ * @property {number} gy
+ */
+
+/**
+ * @typedef {object} TextSegmentMeasure
+ * @property {number} width
+ * @property {number} leadPx
+ * @property {string} trimmed
+ */
+
+/**
+ * @typedef {object} TextTokenSegment
+ * @property {string} [text]
+ * @property {readonly PadIconKey[]} [icons]
+ * @property {TextSegmentMeasure} [m]
+ */
+
+/**
+ * @typedef {object} BottomBarItem
+ * @property {PadIconKey} btn
+ * @property {string} label
+ */
+
+/**
+ * @typedef {object} DrawJokerOpts
+ * @property {number} [stakeSticker]
+ * @property {string} [deckKey]
+ */
+
+export const UI_TITLE = 0;
+export const UI_NEW_RUN = 1;
+export const UI_OPTIONS = 2;
+export const UI_COLLECTION = 3;
+export const UI_IN_RUN = 4;
+export const UI_PAUSE = 5;
+export const UI_RUN_INFO = 6;
+export const UI_DECK_VIEW = 7;
+export const UI_PROFILE = 8;
+
+/** @type {UiState} */
 export const ui = {
     screen: UI_TITLE,
     prevScreen: UI_TITLE,
     run: null,
 
-    // User preferences (English default!)
-    lang: "EN",
-    gameSpeed: 1,      // 1, 2, 4
-    crtEnabled: false,
+    // User preferences
+    gameSpeed: 1, // 1, 2, 4
     musicEnabled: true,
     sfxEnabled: true,
     highContrast: false,
@@ -47,9 +233,9 @@ export const ui = {
     titleCursor: 0,
 
     // New Run Setup
-    newRunTab: 0,      // 0=Standard, 1=Challenges
+    newRunTab: 0, // 0=Standard, 1=Challenges
     challengeIdx: 0,
-    setupRow: 0,       // 0=Deck, 1=Stake, 2=Seed, 3=Start
+    setupRow: 0, // 0=Deck, 1=Stake, 2=Seed, 3=Start
     selectedDeckIdx: 0,
     selectedStakeLevel: 1,
     seededMode: false,
@@ -72,18 +258,18 @@ export const ui = {
     deckViewTab: 0,
 
     // In-run cursors & focus
-    focusZone: 0,      // Table: 0=Hand, 1=Jokers, 2=Consumables, 3=Deck
+    focusZone: 0, // Table: 0=Hand, 1=Jokers, 2=Consumables, 3=Deck
     handCursor: 0,
     jokerCursor: 0,
     consCursor: 0,
     reorderMode: false,
 
-    shopFocus: 0,      // Shop: 0=Cards, 1=Voucher, 2=Packs, 3=OwnedJokers, 4=OwnedCons
+    shopFocus: 0, // Shop: 0=Cards, 1=Voucher, 2=Packs, 3=OwnedJokers, 4=OwnedCons
     shopCardCursor: 0,
     shopVoucherCursor: 0,
     shopPackCursor: 0,
 
-    packFocus: 0,      // Pack: 0=PackItems, 1=DealtHand
+    packFocus: 0, // Pack: 0=PackItems, 1=DealtHand
     packCursor: 0,
 
     // Transient feedback banner
@@ -105,24 +291,59 @@ export const ui = {
 // AthenaEnv hardware init & Audio
 // =========================================================================
 
-if (typeof Screen !== "undefined") {
-    Screen.setParam(Screen.DEPTH_TEST_ENABLE, false);
+/** @type {{ DEPTH_TEST_ENABLE: number; setParam(param: number, value: boolean | number): void; clear(color?: AthenaColor): void; flip(): void } | undefined} */
+const athenaScreen =
+    typeof Screen !== "undefined"
+        ? /** @type {{ DEPTH_TEST_ENABLE: number; setParam(param: number, value: boolean | number): void; clear(color?: AthenaColor): void; flip(): void }} */ (
+              /** @type {unknown} */ (Screen)
+          )
+        : undefined;
+
+if (athenaScreen) {
+    athenaScreen.setParam(athenaScreen.DEPTH_TEST_ENABLE, false);
 }
 if (typeof Sound !== "undefined") {
     Sound.setVolume(100);
 }
 
+/**
+ * Clear the AthenaEnv framebuffer with a pre-allocated color.
+ * @param {AthenaColor} color
+ * @returns {void}
+ */
+export function clearScreen(color) {
+    if (athenaScreen && athenaScreen.clear) {
+        athenaScreen.clear(color);
+    }
+}
+
+/**
+ * Flip the AthenaEnv double-buffered display.
+ * @returns {void}
+ */
+export function flipScreen() {
+    if (athenaScreen && athenaScreen.flip) {
+        athenaScreen.flip();
+    }
+}
+
 let nextSfxCh = 0;
 
+/**
+ * Load a sound effect safely, returning null on headless or missing hardware.
+ * @param {string} name
+ * @returns {AthenaSfx | null}
+ */
 function loadSfxSafe(name) {
     if (typeof Sound === "undefined" || !Sound.Sfx) return null;
     try {
         return Sound.Sfx("sounds/" + name + ".adp");
-    } catch (e) {
+    } catch (_e) {
         return null;
     }
 }
 
+/** @type {Record<string, AthenaSfx | null>} */
 export const SFX = {
     button: loadSfxSafe("button"),
     cancel: loadSfxSafe("cancel"),
@@ -156,6 +377,11 @@ export const SFX = {
     silence: loadSfxSafe("silence"),
 };
 
+/**
+ * Play a round-robined sound effect when SFX are enabled.
+ * @param {string} key
+ * @returns {void}
+ */
 export function playSfx(key) {
     if (!ui.sfxEnabled) return;
     const s = SFX[key];
@@ -164,27 +390,36 @@ export function playSfx(key) {
         const ch = nextSfxCh;
         nextSfxCh = (nextSfxCh + 1) % 8;
         s.play(ch);
-    } catch (e) {}
+    } catch (_e) {}
 }
 
+/**
+ * Switch the active background music track if music is enabled.
+ * @param {string} filename
+ * @returns {void}
+ */
 export function playMusic(filename) {
     if (!ui.musicEnabled) return;
-    const key = (filename && filename.indexOf("music4") !== -1) ? "music4" : "music1";
+    const key = filename && filename.indexOf("music4") !== -1 ? "music4" : "music1";
     if (ui.currentBgmName === key) return;
     if (SFX[key]) {
         try {
             SFX[key].play(20);
             ui.currentBgmName = key;
-        } catch (e) {}
+        } catch (_e) {}
     }
 }
 
+/**
+ * Silence the background music channel.
+ * @returns {void}
+ */
 export function stopMusic() {
     ui.currentBgmName = "";
     if (SFX.silence) {
         try {
             SFX.silence.play(20);
-        } catch (e) {}
+        } catch (_e) {}
     }
 }
 
@@ -192,41 +427,62 @@ export function stopMusic() {
 // Font & Pre-allocated Color Palette (PS2 GS Color range 0-255 RGB, 0-128 Alpha)
 // =========================================================================
 
-export const font = (typeof Font !== "undefined")
-    ? new Font("fonts/m6x11plus.ttf")
-    : { scale: 0.65, color: null, align: 0, dropshadow: 0, getTextSize: () => ({ width: 40, height: 14 }), print: () => {} };
+/** @type {AthenaFont} */
+export const font =
+    typeof Font !== "undefined"
+        ? new /** @type {{ new(path: string): AthenaFont }} */ (/** @type {unknown} */ (Font))("fonts/m6x11plus.ttf")
+        : {
+              scale: 0.65,
+              color: null,
+              align: 0,
+              dropshadow: 0,
+              getTextSize: () => ({ width: 40, height: 14 }),
+              print: () => {},
+          };
 
 if (font) {
     font.dropshadow = 0.0;
     font.scale = 0.65;
-    if (font.getTextSize) {
-        font.getTextSize("ãáâàéêíóôõúçÃÁÂÀÉÊÍÓÔÕÚÇ");
-    }
 }
 
+/**
+ * Allocate an AthenaEnv GS color once during module initialization.
+ * @param {number} r
+ * @param {number} g
+ * @param {number} b
+ * @param {number} a
+ * @returns {AthenaColor}
+ */
 function mkCol(r, g, b, a) {
-    if (typeof Color !== "undefined" && Color.new) {
-        return Color.new(r, g, b, a);
+    const colorApi =
+        typeof Color !== "undefined"
+            ? /** @type {{ new?: (cr: number, cg: number, cb: number, ca?: number) => AthenaColor }} */ (
+                  /** @type {unknown} */ (Color)
+              )
+            : null;
+    if (colorApi && colorApi.new) {
+        return colorApi.new(r, g, b, a);
     }
     return { r, g, b, a };
 }
 
-export const COL_WHITE        = mkCol(255, 255, 255, 128);
-export const COL_BLACK        = mkCol(12, 16, 18, 128);
-export const COL_HUD_BG       = mkCol(26, 35, 39, 128);
-export const COL_HUD_BORDER   = mkCol(217, 130, 43, 128);
-export const COL_HUD_BOX      = mkCol(40, 52, 58, 128);
-export const COL_HUD_WELL     = mkCol(18, 24, 27, 128);
-export const COL_DARK_PANEL   = mkCol(26, 35, 39, 125);
-export const COL_INNER_PANEL  = mkCol(38, 50, 56, 125);
-export const COL_FELT_TRAY    = mkCol(14, 30, 25, 64);
-export const COL_MODAL_SCRIM  = mkCol(6, 10, 14, 106);
-export const COL_BAR_BG       = mkCol(14, 18, 22, 126);
-export const COL_CARD_WHITE   = mkCol(248, 246, 240, 128);
-export const COL_CARD_DIM     = mkCol(140, 138, 134, 128);
-export const COL_CARD_FOIL    = mkCol(216, 232, 255, 128);
-export const COL_CARD_HOLO    = mkCol(252, 218, 248, 128);
-export const COL_CARD_NEG     = mkCol(46, 54, 88, 128);
+export const COL_WHITE = mkCol(255, 255, 255, 128);
+export const COL_BLACK = mkCol(12, 16, 18, 128);
+export const COL_HUD_BG = mkCol(26, 35, 39, 128);
+export const COL_HUD_BORDER = mkCol(217, 130, 43, 128);
+export const COL_HUD_BOX = mkCol(40, 52, 58, 128);
+export const COL_HUD_WELL = mkCol(18, 24, 27, 128);
+export const COL_DARK_PANEL = mkCol(26, 35, 39, 125);
+export const COL_INNER_PANEL = mkCol(38, 50, 56, 125);
+export const COL_FELT_TRAY = mkCol(14, 30, 25, 64);
+export const COL_MODAL_SCRIM = mkCol(6, 10, 14, 106);
+export const COL_BAR_BG = mkCol(14, 18, 22, 126);
+export const COL_CARD_WHITE = mkCol(248, 246, 240, 128);
+export const COL_CARD_DIM = mkCol(140, 138, 134, 128);
+export const COL_CARD_FOIL = mkCol(216, 232, 255, 128);
+export const COL_CARD_HOLO = mkCol(252, 218, 248, 128);
+export const COL_CARD_NEG = mkCol(46, 54, 88, 128);
+/** @type {readonly AthenaColor[]} */
 export const COL_CARD_POLY_CYCLE = [
     mkCol(255, 224, 230, 128),
     mkCol(255, 244, 212, 128),
@@ -235,50 +491,50 @@ export const COL_CARD_POLY_CYCLE = [
     mkCol(234, 222, 255, 128),
     mkCol(255, 222, 248, 128),
 ];
-export const COL_GLASS_BACK   = mkCol(186, 226, 248, 68);
-export const COL_CHIPS        = mkCol(0, 157, 255, 128);
-export const COL_MULT         = mkCol(254, 95, 85, 128);
-export const COL_GOLD         = mkCol(243, 183, 27, 128);
-export const COL_BIG_BLIND    = mkCol(184, 134, 11, 128);
-export const COL_BOSS_BLIND   = mkCol(180, 68, 48, 128);
-export const COL_GREEN        = mkCol(68, 168, 110, 128);
-export const COL_PURPLE       = mkCol(138, 102, 224, 128);
-export const COL_ORANGE       = mkCol(255, 154, 0, 128);
-export const COL_GRAY         = mkCol(165, 175, 182, 128);
-export const COL_DIM          = mkCol(90, 102, 108, 128);
-export const COL_SHADOW       = mkCol(0, 0, 0, 82);
-export const COL_CRT_LINE     = mkCol(0, 0, 0, 22);
-export const COL_SLOT_DASH    = mkCol(60, 74, 80, 96);
+export const COL_GLASS_BACK = mkCol(186, 226, 248, 68);
+export const COL_CHIPS = mkCol(0, 157, 255, 128);
+export const COL_MULT = mkCol(254, 95, 85, 128);
+export const COL_GOLD = mkCol(243, 183, 27, 128);
+export const COL_BIG_BLIND = mkCol(184, 134, 11, 128);
+export const COL_BOSS_BLIND = mkCol(180, 68, 48, 128);
+export const COL_GREEN = mkCol(68, 168, 110, 128);
+export const COL_PURPLE = mkCol(138, 102, 224, 128);
+export const COL_ORANGE = mkCol(255, 154, 0, 128);
+export const COL_GRAY = mkCol(165, 175, 182, 128);
+export const COL_DIM = mkCol(90, 102, 108, 128);
+export const COL_SHADOW = mkCol(0, 0, 0, 82);
+export const COL_SLOT_DASH = mkCol(60, 74, 80, 96);
 
 // Pre-allocated suit & mini-card colors for Deck Peek / View Deck
-export const COL_SUIT_SPADES    = mkCol(56, 74, 108, 128);
-export const COL_SUIT_HEARTS    = mkCol(235, 68, 68, 128);
-export const COL_SUIT_CLUBS     = mkCol(38, 140, 104, 128);
-export const COL_SUIT_DIAMONDS  = mkCol(244, 152, 42, 128);
+export const COL_SUIT_SPADES = mkCol(56, 74, 108, 128);
+export const COL_SUIT_HEARTS = mkCol(235, 68, 68, 128);
+export const COL_SUIT_CLUBS = mkCol(38, 140, 104, 128);
+export const COL_SUIT_DIAMONDS = mkCol(244, 152, 42, 128);
 export const COL_SUIT_DIAMONDS_DK = mkCol(198, 92, 12, 128);
 export const COL_SUIT_SPADES_LT = mkCol(120, 168, 245, 128);
-export const COL_SUIT_CLUBS_LT  = mkCol(78, 198, 152, 128);
-export const COL_HC_SPADES      = mkCol(79, 49, 185, 128);
-export const COL_HC_SPADES_LT   = mkCol(152, 132, 240, 128);
-export const COL_HC_HEARTS      = mkCol(248, 59, 47, 128);
-export const COL_HC_CLUBS       = mkCol(0, 142, 230, 128);
-export const COL_HC_CLUBS_DK    = mkCol(0, 114, 196, 128);
-export const COL_HC_DIAMONDS    = mkCol(226, 144, 0, 128);
+export const COL_SUIT_CLUBS_LT = mkCol(78, 198, 152, 128);
+export const COL_HC_SPADES = mkCol(79, 49, 185, 128);
+export const COL_HC_SPADES_LT = mkCol(152, 132, 240, 128);
+export const COL_HC_HEARTS = mkCol(248, 59, 47, 128);
+export const COL_HC_CLUBS = mkCol(0, 142, 230, 128);
+export const COL_HC_CLUBS_DK = mkCol(0, 114, 196, 128);
+export const COL_HC_DIAMONDS = mkCol(226, 144, 0, 128);
 export const COL_HC_DIAMONDS_DK = mkCol(196, 108, 0, 128);
 export const COL_CARD_PLAYED_BG = mkCol(58, 66, 72, 128);
 export const COL_CARD_PLAYED_FG = mkCol(118, 126, 132, 128);
-export const COL_ENH_GLASS      = mkCol(160, 224, 248, 128);
-export const COL_ENH_STEEL      = mkCol(164, 174, 186, 128);
-export const COL_ENH_STONE      = mkCol(124, 132, 140, 128);
-export const COL_ENH_GOLD_BG    = mkCol(250, 228, 134, 128);
+export const COL_ENH_GLASS = mkCol(160, 224, 248, 128);
+export const COL_ENH_STEEL = mkCol(164, 174, 186, 128);
+export const COL_ENH_STONE = mkCol(124, 132, 140, 128);
+export const COL_ENH_GOLD_BG = mkCol(250, 228, 134, 128);
 
-export const TEX_NORMAL       = mkCol(128, 128, 128, 128);
-export const TEX_DIMMED       = mkCol(64, 64, 70, 128);
-export const TEX_FOIL         = mkCol(104, 144, 196, 128);
-export const TEX_HOLO         = mkCol(182, 104, 172, 128);
-export const TEX_POLY         = mkCol(175, 160, 100, 128);
-export const TEX_NEGATIVE     = mkCol(58, 72, 124, 128);
-export const TEX_POLY_CYCLE   = [
+export const TEX_NORMAL = mkCol(128, 128, 128, 128);
+export const TEX_DIMMED = mkCol(64, 64, 70, 128);
+export const TEX_FOIL = mkCol(104, 144, 196, 128);
+export const TEX_HOLO = mkCol(182, 104, 172, 128);
+export const TEX_POLY = mkCol(175, 160, 100, 128);
+export const TEX_NEGATIVE = mkCol(58, 72, 124, 128);
+/** @type {readonly AthenaColor[]} */
+export const TEX_POLY_CYCLE = [
     mkCol(182, 124, 136, 128),
     mkCol(182, 166, 106, 128),
     mkCol(116, 178, 132, 128),
@@ -287,12 +543,13 @@ export const TEX_POLY_CYCLE   = [
     mkCol(186, 118, 172, 128),
 ];
 
-export const COL_ED_FOIL_RIM    = mkCol(120, 200, 255, 128);
-export const COL_ED_FOIL_SHINE  = mkCol(175, 228, 255, 50);
-export const COL_ED_HOLO_RIM    = mkCol(255, 102, 204, 128);
-export const COL_ED_HOLO_SHINE  = mkCol(255, 132, 210, 52);
-export const COL_ED_NEG_RIM     = mkCol(96, 178, 255, 128);
-export const COL_ED_NEG_SHINE   = mkCol(70, 128, 220, 54);
+export const COL_ED_FOIL_RIM = mkCol(120, 200, 255, 128);
+export const COL_ED_FOIL_SHINE = mkCol(175, 228, 255, 50);
+export const COL_ED_HOLO_RIM = mkCol(255, 102, 204, 128);
+export const COL_ED_HOLO_SHINE = mkCol(255, 132, 210, 52);
+export const COL_ED_NEG_RIM = mkCol(96, 178, 255, 128);
+export const COL_ED_NEG_SHINE = mkCol(70, 128, 220, 54);
+/** @type {readonly AthenaColor[]} */
 export const COL_ED_POLY_RIM_CYCLE = [
     mkCol(255, 104, 118, 128),
     mkCol(255, 202, 72, 128),
@@ -301,6 +558,7 @@ export const COL_ED_POLY_RIM_CYCLE = [
     mkCol(174, 118, 255, 128),
     mkCol(255, 118, 224, 128),
 ];
+/** @type {readonly AthenaColor[]} */
 export const COL_ED_POLY_SHINE_CYCLE = [
     mkCol(255, 128, 140, 54),
     mkCol(255, 214, 96, 54),
@@ -310,87 +568,102 @@ export const COL_ED_POLY_SHINE_CYCLE = [
     mkCol(255, 140, 230, 54),
 ];
 
-export const BG_LAYER2_COL    = mkCol(128, 128, 128, 56);
-export const BG_LAYER3_COL    = mkCol(128, 128, 128, 36);
+export const BG_LAYER2_COL = mkCol(128, 128, 128, 56);
+export const BG_LAYER3_COL = mkCol(128, 128, 128, 36);
 
+/** @type {readonly AthenaColor[]} */
 export const RARITY_COLORS = [
-    COL_CHIPS,    // 1 Common
-    COL_GREEN,    // 2 Uncommon
-    COL_MULT,     // 3 Rare
-    COL_PURPLE,   // 4 Legendary
+    COL_CHIPS, // 1 Common
+    COL_GREEN, // 2 Uncommon
+    COL_MULT, // 3 Rare
+    COL_PURPLE, // 4 Legendary
 ];
 
+/** @type {readonly AthenaColor[]} */
 export const STAKE_COLORS = [
-    COL_WHITE,    // 1 White
-    COL_MULT,     // 2 Red
-    COL_GREEN,    // 3 Green
-    COL_GRAY,     // 4 Black
-    COL_CHIPS,    // 5 Blue
-    COL_PURPLE,   // 6 Purple
-    COL_ORANGE,   // 7 Orange
-    COL_GOLD,     // 8 Gold
+    COL_WHITE, // 1 White
+    COL_MULT, // 2 Red
+    COL_GREEN, // 3 Green
+    COL_GRAY, // 4 Black
+    COL_CHIPS, // 5 Blue
+    COL_PURPLE, // 6 Purple
+    COL_ORANGE, // 7 Orange
+    COL_GOLD, // 8 Gold
 ];
 
 // =========================================================================
 // Texture Loading & Dimensions
 // =========================================================================
 
-export const DECK_SRC_W   = 50;
-export const DECK_SRC_H   = 68;
-export const ENH_SRC_W    = 36;
-export const ENH_SRC_H    = 48;
-export const JOKER_SRC_W  = 34;
-export const JOKER_SRC_H  = 50;
-export const SHOP_SRC_W   = 38;
-export const SHOP_SRC_H   = 52;
-export const TAROT_SRC_W  = 32;
-export const TAROT_SRC_H  = 42;
-export const BLIND_SRC_W  = 44;
-export const BLIND_SRC_H  = 44;
-export const TAG_SRC_W    = 34;
-export const TAG_SRC_H    = 34;
-export const CHIP_SRC_W   = 32;
-export const CHIP_SRC_H   = 32;
+export const DECK_SRC_W = 50;
+export const DECK_SRC_H = 68;
+export const ENH_SRC_W = 36;
+export const ENH_SRC_H = 48;
+export const JOKER_SRC_W = 34;
+export const JOKER_SRC_H = 50;
+export const SHOP_SRC_W = 38;
+export const SHOP_SRC_H = 52;
+export const TAROT_SRC_W = 32;
+export const TAROT_SRC_H = 42;
+export const BLIND_SRC_W = 44;
+export const BLIND_SRC_H = 44;
+export const TAG_SRC_W = 34;
+export const TAG_SRC_H = 34;
+export const CHIP_SRC_W = 32;
+export const CHIP_SRC_H = 32;
 
-const TEX_FILTER_LINEAR  = (typeof LINEAR !== "undefined") ? LINEAR : 1;
-const TEX_FILTER_NEAREST = (typeof NEAREST !== "undefined") ? NEAREST : 0;
+const TEX_FILTER_LINEAR = typeof LINEAR !== "undefined" ? LINEAR : 1;
+const TEX_FILTER_NEAREST = typeof NEAREST !== "undefined" ? NEAREST : 0;
 
+/**
+ * Load an AthenaEnv texture safely, returning null when running headless.
+ * @param {string} path
+ * @param {boolean} linear
+ * @returns {AthenaImage | null}
+ */
 function loadTexSafe(path, linear) {
     if (typeof Image === "undefined") return null;
     try {
-        const img = new Image(path);
+        const ImageCtor = /** @type {{ new(texPath: string): AthenaImage }} */ (/** @type {unknown} */ (Image));
+        const img = new ImageCtor(path);
         img.filter = linear ? TEX_FILTER_LINEAR : TEX_FILTER_NEAREST;
         return img;
-    } catch (e) {
+    } catch (_e) {
         return null;
     }
 }
 
 export const TEX = {
-    bgSwirl:   loadTexSafe("textures/bg_swirl.png", true),
-    deck0:     loadTexSafe("textures/deck_0.png", false),
-    deck1:     loadTexSafe("textures/deck_1.png", false),
-    deckHc0:   loadTexSafe("textures/deck_hc_0.png", false),
-    deckHc1:   loadTexSafe("textures/deck_hc_1.png", false),
+    bgSwirl: loadTexSafe("textures/bg_swirl.png", true),
+    deck0: loadTexSafe("textures/deck_0.png", false),
+    deck1: loadTexSafe("textures/deck_1.png", false),
+    deckHc0: loadTexSafe("textures/deck_hc_0.png", false),
+    deckHc1: loadTexSafe("textures/deck_hc_1.png", false),
     enhancers: loadTexSafe("textures/enhancers.png", false),
-    jokers:    loadTexSafe("textures/jokers.png", false),
-    tarots:    loadTexSafe("textures/tarots.png", false),
-    vouchers:  loadTexSafe("textures/vouchers.png", false),
-    boosters:  loadTexSafe("textures/boosters.png", false),
-    blinds:    loadTexSafe("textures/blinds.png", false),
-    tags:      loadTexSafe("textures/tags.png", false),
-    stickers:  loadTexSafe("textures/stickers.png", false),
-    chips:     loadTexSafe("textures/chips.png", false),
-    logo:      loadTexSafe("textures/logo.png", true),
-    pads:      loadTexSafe("textures/pads_sheet.png", false),
+    jokers: loadTexSafe("textures/jokers.png", false),
+    tarots: loadTexSafe("textures/tarots.png", false),
+    vouchers: loadTexSafe("textures/vouchers.png", false),
+    boosters: loadTexSafe("textures/boosters.png", false),
+    blinds: loadTexSafe("textures/blinds.png", false),
+    tags: loadTexSafe("textures/tags.png", false),
+    stickers: loadTexSafe("textures/stickers.png", false),
+    chips: loadTexSafe("textures/chips.png", false),
+    logo: loadTexSafe("textures/logo.png", true),
+    pads: loadTexSafe("textures/pads_sheet.png", false),
 };
 
 // =========================================================================
-// Localized Lookup Index (built once at boot from DATA_* imported by entry)
+// English Text Lookup Index (built once at boot from balatro_data.js)
 // =========================================================================
 
+/** @type {Record<string, LocEntry>} */
 export const LOC_BY_ID = Object.create(null);
 
+/**
+ * Register an array of localized data entries by id.
+ * @param {readonly LocEntry[] | undefined} arr
+ * @returns {void}
+ */
 function registerLocList(arr) {
     if (!arr) return;
     for (let i = 0; i < arr.length; i++) {
@@ -398,277 +671,324 @@ function registerLocList(arr) {
     }
 }
 
-export function initLocalizationIndex() {
-    registerLocList(DATA_POKER_HANDS);
-    registerLocList(DATA_DECKS);
-    registerLocList(DATA_BLINDS);
-    registerLocList(DATA_JOKERS);
-    registerLocList(DATA_TAROTS);
-    registerLocList(DATA_PLANETS);
-    registerLocList(DATA_SPECTRALS);
-    registerLocList(DATA_VOUCHERS);
-    registerLocList(DATA_BOOSTERS);
-    registerLocList(DATA_TAGS);
-    registerLocList(DATA_STAKES);
-    if (typeof DATA_CHALLENGES !== "undefined") registerLocList(DATA_CHALLENGES);
-    if (typeof DATA_ENHANCEMENTS === "object" && DATA_ENHANCEMENTS) {
-        const keys = Object.keys(DATA_ENHANCEMENTS);
+/**
+ * Populate the localization lookup table from imported balatro_data.js tables.
+ * @param {LocSources} [locData]
+ * @returns {void}
+ */
+export function initLocalizationIndex(locData = {}) {
+    registerLocList(locData.pokerHands);
+    registerLocList(locData.decks);
+    registerLocList(locData.blinds);
+    registerLocList(locData.jokers);
+    registerLocList(locData.tarots);
+    registerLocList(locData.planets);
+    registerLocList(locData.spectrals);
+    registerLocList(locData.vouchers);
+    registerLocList(locData.boosters);
+    registerLocList(locData.tags);
+    registerLocList(locData.stakes);
+    registerLocList(locData.challenges);
+    if (locData.enhancements && typeof locData.enhancements === "object") {
+        const keys = Object.keys(locData.enhancements);
         for (let i = 0; i < keys.length; i++) {
-            LOC_BY_ID[keys[i]] = DATA_ENHANCEMENTS[keys[i]];
+            LOC_BY_ID[keys[i]] = locData.enhancements[keys[i]];
         }
     }
-    if (typeof DATA_CHALLENGE_RULES === "object" && DATA_CHALLENGE_RULES) {
-        const keys = Object.keys(DATA_CHALLENGE_RULES);
+    if (locData.challengeRules && typeof locData.challengeRules === "object") {
+        const keys = Object.keys(locData.challengeRules);
         for (let i = 0; i < keys.length; i++) {
             const k = keys[i];
+            const entry = locData.challengeRules[k];
+            /** @type {readonly string[]} */
+            let lines = [];
+            if (Array.isArray(entry)) {
+                lines = entry;
+            } else if (entry && typeof entry === "object") {
+                const obj =
+                    /** @type {{ en?: readonly string[]; desc_en?: readonly string[]; desc?: readonly string[] }} */ (
+                        entry
+                    );
+                lines = obj.en || obj.desc_en || obj.desc || [];
+            }
             LOC_BY_ID[k] = {
                 id: k,
-                desc: DATA_CHALLENGE_RULES[k].pt || [],
-                desc_en: DATA_CHALLENGE_RULES[k].en || [],
+                desc: lines,
+                desc_en: lines,
+                en: lines,
             };
         }
     }
 }
 
+/** @type {Record<string, readonly string[]>} */
+const DECK_UNLOCK_TABLE = DECK_UNLOCK_DESC_EN;
+
+/**
+ * Resolve English unlock instructions for a collection item or deck.
+ * @param {string} id
+ * @returns {readonly string[]}
+ */
 export function locUnlockText(id) {
     const it = LOC_BY_ID[id];
     if (it) {
-        const lines = (ui.lang === "EN" && it.unlock_en && it.unlock_en.length > 0)
-            ? it.unlock_en
-            : (it.unlock || it.unlock_en);
+        const lines = it.unlock_en && it.unlock_en.length > 0 ? it.unlock_en : it.unlock;
         if (lines && lines.length > 0) return lines;
     }
-    if (ui.lang === "EN" && DECK_UNLOCK_DESC_EN[id]) return DECK_UNLOCK_DESC_EN[id];
-    if (ui.lang !== "EN" && DECK_UNLOCK_DESC_PT[id]) return DECK_UNLOCK_DESC_PT[id];
-    if (DECK_UNLOCK_DESC_EN[id]) return DECK_UNLOCK_DESC_EN[id];
-    return [tr("Bloqueado", "Locked")];
+    if (DECK_UNLOCK_TABLE[id]) return DECK_UNLOCK_TABLE[id];
+    return ["Locked"];
 }
 
+/**
+ * Format a challenge rule description in English.
+ * @param {ChallengeRuleSpec} rule
+ * @param {boolean} isCustom
+ * @returns {string}
+ */
 export function locChallengeRuleText(rule, isCustom) {
-    const ruleMap = (typeof DATA_CHALLENGE_RULES === "object" && DATA_CHALLENGE_RULES) ? DATA_CHALLENGE_RULES : null;
-    return formatChallengeRuleText(rule, isCustom, ruleMap, ui.lang === "EN");
+    return formatChallengeRuleText(rule, isCustom, LOC_BY_ID);
 }
 
-export function tr(ptStr, enStr) {
-    return ui.lang === "EN" ? enStr : ptStr;
-}
-
+/**
+ * Resolve the English display name for an item id.
+ * @param {string} id
+ * @param {string} [fallback]
+ * @returns {string}
+ */
 export function locName(id, fallback) {
     const it = LOC_BY_ID[id];
     if (!it) return fallback || id || "";
-    if (ui.lang === "EN" && it.name_en) return it.name_en;
-    return it.name || it.name_en || fallback || id || "";
+    return it.name_en || it.name || fallback || id || "";
 }
 
+/**
+ * Resolve English description lines for an item id, interpolating hand level for Planets.
+ * @param {string} id
+ * @param {BalatroRun | null | undefined} runObj
+ * @param {readonly string[]} [fallbackLines]
+ * @returns {readonly string[]}
+ */
 export function locDesc(id, runObj, fallbackLines) {
     const it = LOC_BY_ID[id];
     if (!it) return fallbackLines || [];
-    const raw = (ui.lang === "EN" && it.desc_en && it.desc_en.length > 0)
-        ? it.desc_en
-        : (it.desc || it.desc_en || fallbackLines || []);
+    const raw = it.desc_en && it.desc_en.length > 0 ? it.desc_en : it.desc || fallbackLines || [];
     if (it.hand_type && runObj && runObj.hands && runObj.hands[it.hand_type] && raw.length > 0) {
         const lvl = runObj.hands[it.hand_type].level || 1;
         const copy = raw.slice();
-        copy[0] = copy[0].replace("(nv.1)", "(nv." + lvl + ")").replace("(lvl.1)", "(lvl." + lvl + ")");
+        copy[0] = copy[0].replace("(lvl.1)", "(lvl." + lvl + ")");
         return copy;
     }
     return raw;
 }
 
+/**
+ * Format a Joker rarity tier as English text.
+ * @param {number} rarity
+ * @returns {string}
+ */
 export function locRarityName(rarity) {
-    if (rarity === 1) return tr("Comum", "Common");
-    if (rarity === 2) return tr("Incomum", "Uncommon");
-    if (rarity === 3) return tr("Raro", "Rare");
-    if (rarity === 4) return tr("Lendário", "Legendary");
+    if (rarity === 1) return "Common";
+    if (rarity === 2) return "Uncommon";
+    if (rarity === 3) return "Rare";
+    if (rarity === 4) return "Legendary";
     return "";
 }
 
+/**
+ * Format an integer or score with comma thousands separators (or M suffix >= 1B).
+ * @param {number} n
+ * @returns {string}
+ */
 export function formatNumber(n) {
     const num = Math.floor(Math.abs(n || 0));
     if (num >= 1000000000) return (n < 0 ? "-" : "") + (num / 1000000).toFixed(0) + "M";
     const s = String(num);
     if (s.length <= 3) return (n < 0 ? "-" : "") + s;
-    const sep = ui.lang === "EN" ? "," : ".";
     let out = "";
     let cnt = 0;
     for (let i = s.length - 1; i >= 0; i--) {
-        if (cnt > 0 && cnt % 3 === 0) out = sep + out;
+        if (cnt > 0 && cnt % 3 === 0) out = "," + out;
         out = s.charAt(i) + out;
         cnt++;
     }
     return (n < 0 ? "-" : "") + out;
 }
 
-const SUIT_NAME_PT = { Hearts: "Copas", Clubs: "Paus", Diamonds: "Ouros", Spades: "Espadas" };
-const RANK_NAME_PT = { Jack: "Valete", Queen: "Dama", King: "Rei", Ace: "Ás" };
+/** @type {Record<string, string>} */
 const EDITION_NAME_EN = {
     foil: "Foil",
     holo: "Holographic",
     polychrome: "Polychrome",
     negative: "Negative",
 };
-const EDITION_NAME_PT = {
-    foil: "Laminada",
-    holo: "Holográfica",
-    polychrome: "Policromática",
-    negative: "Negativa",
-};
-const SEAL_NAME_PT = {
-    Gold: "Ouro",
-    Red: "Vermelho",
-    Blue: "Azul",
-    Purple: "Roxo",
-};
 
+/** @type {Record<string, EnhancementDef>} */
+const ENHANCEMENT_TABLE = ENHANCEMENTS;
+
+/**
+ * Build a readable English title for a playing card with modifiers.
+ * @param {Card | null | undefined} card
+ * @param {boolean} revealFaceDown
+ * @returns {string}
+ */
 export function formatCardTitle(card, revealFaceDown) {
     if (!card) return "";
     if (card.faceDown && !revealFaceDown) {
-        return tr("Carta Virada", "Face Down Card");
+        return "Face Down Card";
     }
-    let title;
-    if (card.enhancement === "m_stone") {
-        title = tr("Carta de Pedra", "Stone Card");
-    } else if (ui.lang === "EN") {
-        title = card.value + " of " + card.suit;
-    } else {
-        const rName = RANK_NAME_PT[card.value] || card.value;
-        const sName = SUIT_NAME_PT[card.suit] || card.suit;
-        title = rName + " de " + sName;
-    }
-    if (card.enhancement && card.enhancement !== "m_stone" && ENHANCEMENTS[card.enhancement]) {
-        title += " [" + locName(card.enhancement, ENHANCEMENTS[card.enhancement].name) + "]";
+    let title = card.enhancement === "m_stone" ? "Stone Card" : card.value + " of " + card.suit;
+    if (card.enhancement && card.enhancement !== "m_stone" && ENHANCEMENT_TABLE[card.enhancement]) {
+        title += " [" + locName(card.enhancement, ENHANCEMENT_TABLE[card.enhancement].name) + "]";
     }
     if (card.edition) {
-        const edLbl = ui.lang === "EN"
-            ? (EDITION_NAME_EN[card.edition] || card.edition)
-            : (EDITION_NAME_PT[card.edition] || card.edition);
+        const edLbl = EDITION_NAME_EN[card.edition] || card.edition;
         title += " (" + edLbl + ")";
     }
     if (card.seal) {
-        const slLbl = ui.lang === "EN" ? card.seal : (SEAL_NAME_PT[card.seal] || card.seal);
-        title += " [" + tr("Selo " + slLbl, slLbl + " Seal") + "]";
+        title += " [" + card.seal + " Seal]";
     }
     if (card.debuff) {
-        title += tr(" [DEBUFFADA]", " [DEBUFFED]");
+        title += " [DEBUFFED]";
     }
     return title;
 }
 
+/**
+ * Summarize a playing card's enhancement, edition, and seal effects.
+ * @param {Card | null | undefined} card
+ * @param {boolean} revealFaceDown
+ * @returns {string}
+ */
 export function formatCardEffects(card, revealFaceDown) {
     if (!card || (card.faceDown && !revealFaceDown)) return "";
+    /** @type {string[]} */
     const parts = [];
-    if (card.enhancement === "m_bonus") parts.push(tr("+30 Fichas", "+30 Chips"));
-    else if (card.enhancement === "m_mult") parts.push(tr("+4 Multi", "+4 Mult"));
-    else if (card.enhancement === "m_wild") parts.push(tr("Naipe Livre (qualquer naipe)", "Wild (any suit)"));
-    else if (card.enhancement === "m_glass") parts.push(tr("Vidro: X2 Multi (1/4 quebrar)", "Glass: X2 Mult (1/4 break)"));
-    else if (card.enhancement === "m_steel") parts.push(tr("Aço: X1.5 Multi na mão", "Steel: X1.5 Mult held"));
-    else if (card.enhancement === "m_stone") parts.push(tr("Pedra: +50 Fichas (sem naipe/valor)", "Stone: +50 Chips (no rank/suit)"));
-    else if (card.enhancement === "m_gold") parts.push(tr("Dourada: +$3 fim da rodada", "Gold: +$3 held end of round"));
-    else if (card.enhancement === "m_lucky") parts.push(tr("Sorte: 1/5 +20M, 1/15 +$20", "Lucky: 1/5 +20M, 1/15 +$20"));
+    if (card.enhancement === "m_bonus") parts.push("+30 Chips");
+    else if (card.enhancement === "m_mult") parts.push("+4 Mult");
+    else if (card.enhancement === "m_wild") parts.push("Wild (any suit)");
+    else if (card.enhancement === "m_glass") parts.push("Glass: X2 Mult (1/4 break)");
+    else if (card.enhancement === "m_steel") parts.push("Steel: X1.5 Mult held");
+    else if (card.enhancement === "m_stone") parts.push("Stone: +50 Chips (no rank/suit)");
+    else if (card.enhancement === "m_gold") parts.push("Gold: +$3 held end of round");
+    else if (card.enhancement === "m_lucky") parts.push("Lucky: 1/5 +20M, 1/15 +$20");
 
-    if (card.edition === "foil") parts.push(tr("Laminada: +50 Fichas", "Foil: +50 Chips"));
-    else if (card.edition === "holo") parts.push(tr("Holo: +10 Multi", "Holo: +10 Mult"));
-    else if (card.edition === "polychrome") parts.push(tr("Policromática: X1.5 Multi", "Polychrome: X1.5 Mult"));
-    else if (card.edition === "negative") parts.push(tr("Negativa", "Negative"));
+    if (card.edition === "foil") parts.push("Foil: +50 Chips");
+    else if (card.edition === "holo") parts.push("Holo: +10 Mult");
+    else if (card.edition === "polychrome") parts.push("Polychrome: X1.5 Mult");
 
-    if (card.seal === "Gold") parts.push(tr("Selo Ouro: +$3 ao pontuar", "Gold Seal: +$3 when played"));
-    else if (card.seal === "Red") parts.push(tr("Selo Vermelho: Repete", "Red Seal: Retrigger"));
-    else if (card.seal === "Blue") parts.push(tr("Selo Azul: Planeta na mão", "Blue Seal: Planet held"));
-    else if (card.seal === "Purple") parts.push(tr("Selo Roxo: Tarô ao descartar", "Purple Seal: Tarot on discard"));
+    if (card.seal === "Gold") parts.push("Gold Seal: +$3 when played");
+    else if (card.seal === "Red") parts.push("Red Seal: Retrigger");
+    else if (card.seal === "Blue") parts.push("Blue Seal: Planet held");
+    else if (card.seal === "Purple") parts.push("Purple Seal: Tarot on discard");
     return parts.join("  |  ");
 }
 
+/**
+ * Summarize a Joker's edition and stake sticker modifiers.
+ * @param {JokerInstance | null | undefined} joker
+ * @returns {string}
+ */
 export function formatJokerModifiers(joker) {
     if (!joker || joker.flipped) return "";
+    /** @type {string[]} */
     const parts = [];
-    if (joker.edition === "foil") parts.push(tr("Laminado (+50F)", "Foil (+50C)"));
-    else if (joker.edition === "holo") parts.push(tr("Holo (+10M)", "Holo (+10M)"));
-    else if (joker.edition === "polychrome") parts.push(tr("Policrom. (X1.5M)", "Polychrome (X1.5)"));
-    else if (joker.edition === "negative") parts.push(tr("Negativo (+1Esp)", "Negative (+1Slot)"));
+    if (joker.edition === "foil") parts.push("Foil (+50C)");
+    else if (joker.edition === "holo") parts.push("Holo (+10M)");
+    else if (joker.edition === "polychrome") parts.push("Polychrome (X1.5)");
+    else if (joker.edition === "negative") parts.push("Negative (+1Slot)");
 
-    if (joker.eternal) parts.push(tr("Eterno", "Eternal"));
+    if (joker.eternal) parts.push("Eternal");
     else if (joker.perishTally !== null && joker.perishTally !== undefined) {
-        parts.push(
-            joker.perishTally === 0
-                ? tr("Perecível (Debuff!)", "Perished (Debuffed)")
-                : tr("Perecível ", "Perishable ") + joker.perishTally + "/5"
-        );
+        parts.push(joker.perishTally === 0 ? "Perished (Debuffed)" : "Perishable " + joker.perishTally + "/5");
     }
-    if (joker.rental) parts.push(tr("Aluguel (-$3)", "Rental (-$3)"));
-    if (joker.pinned) parts.push(tr("Fixado", "Pinned"));
+    if (joker.rental) parts.push("Rental (-$3)");
+    if (joker.pinned) parts.push("Pinned");
     return parts.join(" | ");
 }
 
-export function showBanner(text, color) {
+/**
+ * Display a transient feedback banner across the screen.
+ * @param {string} text
+ * @param {AthenaColor | null} [color]
+ * @param {number} [duration]
+ * @returns {void}
+ */
+export function showBanner(text, color, duration = 110) {
     ui.bannerText = text || "";
     ui.bannerColor = color || COL_GOLD;
-    ui.bannerTimer = 110;
+    ui.bannerTimer = duration;
 }
 
 // =========================================================================
 // PlayStation Controller Token & Cached Text Drawing
 // =========================================================================
 
+/** @type {Record<PadIconKey, PadIconCoord>} */
 export const PAD_ICONS = {
-    cross:    { gx: 0, gy: 0 },
-    circle:   { gx: 1, gy: 0 },
-    square:   { gx: 2, gy: 0 },
+    cross: { gx: 0, gy: 0 },
+    circle: { gx: 1, gy: 0 },
+    square: { gx: 2, gy: 0 },
     triangle: { gx: 3, gy: 0 },
-    l1:       { gx: 0, gy: 1 },
-    r1:       { gx: 1, gy: 1 },
-    l2:       { gx: 2, gy: 1 },
-    r2:       { gx: 3, gy: 1 },
-    start:    { gx: 0, gy: 2 },
-    select:   { gx: 1, gy: 2 },
-    left:     { gx: 2, gy: 2 },
-    right:    { gx: 3, gy: 2 },
-    up:       { gx: 0, gy: 3 },
-    down:     { gx: 1, gy: 3 },
+    l1: { gx: 0, gy: 1 },
+    r1: { gx: 1, gy: 1 },
+    l2: { gx: 2, gy: 1 },
+    r2: { gx: 3, gy: 1 },
+    start: { gx: 0, gy: 2 },
+    select: { gx: 1, gy: 2 },
+    left: { gx: 2, gy: 2 },
+    right: { gx: 3, gy: 2 },
+    up: { gx: 0, gy: 3 },
+    down: { gx: 1, gy: 3 },
 };
 
+/** @type {Record<string, readonly PadIconKey[]>} */
 const BUTTON_TOKEN_MAP = {
-    "X": ["cross"],
-    "Quadrado": ["square"],
-    "Square": ["square"],
-    "Bola": ["circle"],
-    "Circle": ["circle"],
-    "O": ["circle"],
-    "Triangulo": ["triangle"],
-    "Triangle": ["triangle"],
-    "Select": ["select"],
-    "Start": ["start"],
-    "L1": ["l1"],
-    "R1": ["r1"],
-    "L2": ["l2"],
-    "R2": ["r2"],
+    X: ["cross"],
+    Square: ["square"],
+    Sq: ["square"],
+    Circle: ["circle"],
+    O: ["circle"],
+    Triangle: ["triangle"],
+    Tri: ["triangle"],
+    Select: ["select"],
+    Start: ["start"],
+    L1: ["l1"],
+    R1: ["r1"],
+    L2: ["l2"],
+    R2: ["r2"],
     "L1/R1": ["l1", "r1"],
-    "Esquerda": ["left"],
-    "Direita": ["right"],
-    "Cima": ["up"],
-    "Baixo": ["down"],
-    "Left": ["left"],
-    "Right": ["right"],
-    "Up": ["up"],
-    "Down": ["down"],
-    "Esquerda / Direita": ["left", "right"],
+    Left: ["left"],
+    Right: ["right"],
+    Up: ["up"],
+    Down: ["down"],
     "Left / Right": ["left", "right"],
-    "Cima / Baixo": ["up", "down"],
     "Up / Down": ["up", "down"],
 };
 
-const FONT_NATIVE_ALIGN_LEFT = (typeof Font !== "undefined" && Font.ALIGN_LEFT !== undefined) ? Font.ALIGN_LEFT : 0;
-const ALIGN_LEFT    = 0;
-const ALIGN_CENTER  = 1;
+const FONT_NATIVE_ALIGN_LEFT =
+    typeof Font !== "undefined" &&
+    /** @type {{ ALIGN_LEFT?: number }} */ (/** @type {unknown} */ (Font)).ALIGN_LEFT !== undefined
+        ? /** @type {number} */ (/** @type {{ ALIGN_LEFT?: number }} */ (/** @type {unknown} */ (Font)).ALIGN_LEFT)
+        : 0;
+const ALIGN_LEFT = 0;
+const ALIGN_CENTER = 1;
 const ALIGN_HCENTER = 1;
-const ALIGN_RIGHT   = 2;
+const ALIGN_RIGHT = 2;
 
-export const TEXT_ALIGN_LEFT   = 0;
+export const TEXT_ALIGN_LEFT = 0;
 export const TEXT_ALIGN_CENTER = 1;
-export const TEXT_ALIGN_RIGHT  = 2;
+export const TEXT_ALIGN_RIGHT = 2;
 
+/** @type {Record<string, TextSegmentMeasure>} */
 let textMeasureCache = {};
 let textMeasureCacheCount = 0;
 
+/**
+ * Measure a plain text segment at a specific font scale with bounded LRU-style eviction.
+ * @param {string} txt
+ * @param {number} sc
+ * @returns {TextSegmentMeasure}
+ */
 export function measureSegmentText(txt, sc) {
     if (!txt || txt.length === 0) return { width: 0, leadPx: 0, trimmed: "" };
     const key = sc + "|" + txt;
@@ -709,6 +1029,14 @@ export function measureSegmentText(txt, sc) {
     return res;
 }
 
+/**
+ * Draw a PlayStation controller button icon from pads_sheet.png.
+ * @param {PadIconCoord | null | undefined} icon
+ * @param {number} x
+ * @param {number} y
+ * @param {number} size
+ * @returns {void}
+ */
 export function drawPadIcon(icon, x, y, size) {
     if (!icon || !TEX.pads) return;
     const img = TEX.pads;
@@ -723,7 +1051,13 @@ export function drawPadIcon(icon, x, y, size) {
     img.draw(x, y);
 }
 
+/**
+ * Split a string containing [Button] tokens into text and icon segments.
+ * @param {string} str
+ * @returns {TextTokenSegment[]}
+ */
 function tokenizeButtonText(str) {
+    /** @type {TextTokenSegment[]} */
     const segments = [];
     let pos = 0;
     while (pos < str.length) {
@@ -752,8 +1086,15 @@ function tokenizeButtonText(str) {
     return segments;
 }
 
+/**
+ * Measure total width of a string including embedded PlayStation button icons.
+ * @param {string} text
+ * @param {number} [scale]
+ * @returns {number}
+ */
 export function measureTextWidth(text, scale) {
     const sc = scale || 0.85;
+    // eslint-disable-next-line no-control-regex
     const str = String(text || "").replace(/[^\x00-\xFF]/g, "-");
     if (str.length === 0) return 0;
     if (str.indexOf("[") === -1) {
@@ -767,15 +1108,23 @@ export function measureTextWidth(text, scale) {
         if (seg.icons) {
             totalW += seg.icons.length * (iconSize + 2) + 2;
         } else if (seg.text) {
-            const cleanTxt = (i > 0 && segments[i - 1].icons) ? seg.text.replace(/^ +/, "") : seg.text;
+            const cleanTxt = i > 0 && segments[i - 1].icons ? seg.text.replace(/^ +/, "") : seg.text;
             totalW += measureSegmentText(cleanTxt, sc).width;
         }
     }
     return totalW;
 }
 
+/**
+ * Compute a font scale that fits text within maxW.
+ * @param {string} text
+ * @param {number} maxW
+ * @param {number} [baseScale]
+ * @param {number} [minScale]
+ * @returns {number}
+ */
 export function fitTextScale(text, maxW, baseScale, minScale) {
-    const base = baseScale || 0.80;
+    const base = baseScale || 0.8;
     const minS = minScale || 0.42;
     if (!maxW || maxW <= 0) return base;
     const w = measureTextWidth(text, base);
@@ -788,12 +1137,37 @@ export function fitTextScale(text, maxW, baseScale, minScale) {
     return sc;
 }
 
+/**
+ * Draw single-line text scaled down to fit within maxW.
+ * @param {number} x
+ * @param {number} y
+ * @param {string} text
+ * @param {number} scale
+ * @param {AthenaColor} color
+ * @param {number} align
+ * @param {number} maxW
+ * @param {number} [minScale]
+ * @returns {number}
+ */
 export function drawFittedText(x, y, text, scale, color, align, maxW, minScale) {
     const sc = fitTextScale(text, maxW, scale, minScale);
     drawText(x, y, text, sc, color, align);
     return sc;
 }
 
+/**
+ * Draw vertically centered, horizontally aligned text fitted inside a bounding box.
+ * @param {number} boxX
+ * @param {number} boxY
+ * @param {number} boxW
+ * @param {number} boxH
+ * @param {string} text
+ * @param {number} scale
+ * @param {AthenaColor} color
+ * @param {number} align
+ * @param {number} [padX]
+ * @returns {number}
+ */
 export function drawBoxText(boxX, boxY, boxW, boxH, text, scale, color, align, padX) {
     const pad = padX !== undefined ? padX : 4;
     const availW = Math.max(8, boxW - 2 * pad);
@@ -809,11 +1183,22 @@ export function drawBoxText(boxX, boxY, boxW, boxH, text, scale, color, align, p
     return sc;
 }
 
+/**
+ * Draw text with optional inline PlayStation button icon tokens.
+ * @param {number} x
+ * @param {number} y
+ * @param {string} text
+ * @param {number} [scale]
+ * @param {AthenaColor} [color]
+ * @param {number} [align]
+ * @returns {void}
+ */
 export function drawText(x, y, text, scale, color, align) {
     const sc = scale || 0.85;
     font.scale = sc;
     const fgCol = color || COL_WHITE;
     font.align = FONT_NATIVE_ALIGN_LEFT;
+    // eslint-disable-next-line no-control-regex
     const str = String(text).replace(/[^\x00-\xFF]/g, "-");
     if (str.length === 0) return;
 
@@ -846,7 +1231,7 @@ export function drawText(x, y, text, scale, color, align) {
         if (seg.icons) {
             totalW += seg.icons.length * (iconSize + 2) + 2;
         } else if (seg.text) {
-            const cleanTxt = (i > 0 && segments[i - 1].icons) ? seg.text.replace(/^ +/, "") : seg.text;
+            const cleanTxt = i > 0 && segments[i - 1].icons ? seg.text.replace(/^ +/, "") : seg.text;
             seg.m = measureSegmentText(cleanTxt, sc);
             totalW += seg.m.width;
         }
@@ -860,6 +1245,7 @@ export function drawText(x, y, text, scale, color, align) {
     }
 
     const iconY = Math.round(y + 18 * sc - iconSize / 2);
+    /** @type {{ icon: PadIconCoord; x: number }[]} */
     const iconDraws = [];
     for (let i = 0; i < segments.length; i++) {
         const seg = segments[i];
@@ -883,8 +1269,16 @@ export function drawText(x, y, text, scale, color, align) {
     }
 }
 
+/**
+ * Word-wrap text into lines constrained by maxW at scale sc.
+ * @param {string} text
+ * @param {number} maxW
+ * @param {number} sc
+ * @returns {string[]}
+ */
 function wrapLinesAtScale(text, maxW, sc) {
     const paragraphs = String(text || "").split("\n");
+    /** @type {string[]} */
     const lines = [];
     for (let p = 0; p < paragraphs.length; p++) {
         const words = paragraphs[p].split(" ");
@@ -892,7 +1286,7 @@ function wrapLinesAtScale(text, maxW, sc) {
         for (let i = 0; i < words.length; i++) {
             const w = words[i];
             if (w.length === 0) continue;
-            const testLine = curLine.length === 0 ? w : (curLine + " " + w);
+            const testLine = curLine.length === 0 ? w : curLine + " " + w;
             if (measureSegmentText(testLine, sc).width <= maxW || curLine.length === 0) {
                 curLine = testLine;
             } else {
@@ -905,6 +1299,19 @@ function wrapLinesAtScale(text, maxW, sc) {
     return lines;
 }
 
+/**
+ * Draw word-wrapped text at a fixed scale up to maxLines.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} maxW
+ * @param {number} lineH
+ * @param {number} maxLines
+ * @param {string} text
+ * @param {number} scale
+ * @param {AthenaColor} color
+ * @param {number} align
+ * @returns {number}
+ */
 export function drawWrappedText(x, y, maxW, lineH, maxLines, text, scale, color, align) {
     const sc = scale || 0.72;
     const lines = wrapLinesAtScale(text, maxW, sc);
@@ -915,14 +1322,29 @@ export function drawWrappedText(x, y, maxW, lineH, maxLines, text, scale, color,
     return count;
 }
 
+/**
+ * Draw word-wrapped text shrinking scale until it fits inside maxW x maxH.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} maxW
+ * @param {number} maxH
+ * @param {string} text
+ * @param {number} startScale
+ * @param {number} minScale
+ * @param {AthenaColor} color
+ * @param {number} align
+ * @returns {number}
+ */
 export function drawWrappedTextFit(x, y, maxW, maxH, text, startScale, minScale, color, align) {
-    const startSc = startScale || 0.70;
+    const startSc = startScale || 0.7;
     const minSc = minScale || 0.42;
+    // eslint-disable-next-line no-control-regex
     const str = String(text || "").replace(/[^\x00-\xFF]/g, "-");
     if (str.length === 0) return 0;
 
     let chosenSc = minSc;
-    let chosenLines = null;
+    /** @type {string[]} */
+    let chosenLines = [];
     let chosenLineH = 11;
 
     for (let sc = startSc; sc >= minSc - 0.001; sc -= 0.04) {
@@ -960,12 +1382,36 @@ export function drawWrappedTextFit(x, y, maxW, maxH, text, startScale, minScale,
 // Geometric & Sprite Helpers
 // =========================================================================
 
+/**
+ * Draw a filled screen-space rectangle via AthenaEnv GS.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {AthenaColor} col
+ * @returns {void}
+ */
 export function drawRect(x, y, w, h, col) {
     if (typeof Draw !== "undefined" && Draw.rect) {
         Draw.rect(x, y, w, h, col);
     }
 }
 
+/**
+ * Draw one tile cell from a sprite sheet texture.
+ * @param {AthenaImage | null} img
+ * @param {number} gx
+ * @param {number} gy
+ * @param {number} cellW
+ * @param {number} cellH
+ * @param {number} dx
+ * @param {number} dy
+ * @param {number} dw
+ * @param {number} dh
+ * @param {AthenaColor | null} [col]
+ * @param {number} [angle]
+ * @returns {void}
+ */
 export function drawTile(img, gx, gy, cellW, cellH, dx, dy, dw, dh, col, angle) {
     if (!img) return;
     img.startx = gx * cellW;
@@ -979,14 +1425,43 @@ export function drawTile(img, gx, gy, cellW, cellH, dx, dy, dw, dh, col, angle) 
     img.draw(dx, dy);
 }
 
+/**
+ * Draw a solid panel fill rectangle.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {AthenaColor} col
+ * @returns {void}
+ */
 export function drawRoundedFill(x, y, w, h, col) {
     drawRect(x, y, w, h, col);
 }
 
+/**
+ * Draw a solid card fill rectangle.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {AthenaColor} col
+ * @returns {void}
+ */
 export function drawCardFill(x, y, w, h, col) {
     drawRect(x, y, w, h, col);
 }
 
+/**
+ * Draw a bordered panel box with optional drop shadow.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {AthenaColor} fillCol
+ * @param {AthenaColor | null} borderCol
+ * @param {boolean} [noShadow]
+ * @returns {void}
+ */
 export function drawRoundedBox(x, y, w, h, fillCol, borderCol, noShadow) {
     if (!noShadow) {
         drawRoundedFill(x + 2, y + 3, w, h, COL_SHADOW);
@@ -999,22 +1474,44 @@ export function drawRoundedBox(x, y, w, h, fillCol, borderCol, noShadow) {
     }
 }
 
+/**
+ * Draw a shadowed bordered panel.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {AthenaColor} fillCol
+ * @param {AthenaColor | null} borderCol
+ * @returns {void}
+ */
 export function drawPanel(x, y, w, h, fillCol, borderCol) {
     drawRoundedBox(x, y, w, h, fillCol, borderCol, false);
 }
 
+/**
+ * Animate and draw the 3-layer Balatro swirl background.
+ * @param {number} theme
+ * @returns {void}
+ */
 export function drawSwirlBackground(theme) {
     ui.bgTime += 0.022 * ui.gameSpeed;
     const img = TEX.bgSwirl;
     if (!img) return;
     let qx = 128;
     let qy = 0;
-    if (theme === 0) { qx = 0; qy = 0; }
-    else if (theme === 2) { qx = 0; qy = 128; }
-    else if (theme === 3) { qx = 128; qy = 128; }
+    if (theme === 0) {
+        qx = 0;
+        qy = 0;
+    } else if (theme === 2) {
+        qx = 0;
+        qy = 128;
+    } else if (theme === 3) {
+        qx = 128;
+        qy = 128;
+    }
 
     const ox1 = qx + 20 + Math.sin(ui.bgTime * 0.65) * 16;
-    const oy1 = qy + 30 + Math.cos(ui.bgTime * 0.50) * 24;
+    const oy1 = qy + 30 + Math.cos(ui.bgTime * 0.5) * 24;
     img.startx = ox1;
     img.starty = oy1;
     img.endx = ox1 + 88;
@@ -1048,21 +1545,21 @@ export function drawSwirlBackground(theme) {
     img.draw(0, 0);
 }
 
-export function drawCRTOverlay() {
-    if (!ui.crtEnabled) return;
-    for (let y = 0; y < 448; y += 8) {
-        drawRect(0, y, 640, 1, COL_CRT_LINE);
-    }
-}
-
+/**
+ * Draw the bottom PlayStation controls prompt bar.
+ * @param {readonly (BottomBarItem | null | undefined)[]} items
+ * @returns {void}
+ */
 export function drawBottomControlsBar(items) {
     drawRect(0, 414, 640, 34, COL_BAR_BG);
     drawRect(0, 414, 640, 2, COL_GOLD);
 
+    /** @type {{ btn: PadIconKey; label: string; w: number; iconX: number; textX: number }[]} */
     const valid = [];
     for (let i = 0; i < items.length; i++) {
-        if (items[i] && items[i].label) {
-            valid.push({ btn: items[i].btn, label: items[i].label, w: 0 });
+        const entry = items[i];
+        if (entry && entry.label) {
+            valid.push({ btn: entry.btn, label: entry.label, w: 0, iconX: 0, textX: 0 });
         }
     }
     if (valid.length === 0) return;
@@ -1072,6 +1569,12 @@ export function drawBottomControlsBar(items) {
     let gap = 14;
     let totalW = 0;
 
+    /**
+     * @param {number} s
+     * @param {number} iSz
+     * @param {number} g
+     * @returns {number}
+     */
     function measureBar(s, iSz, g) {
         let sum = 0;
         for (let i = 0; i < valid.length; i++) {
@@ -1111,10 +1614,14 @@ export function drawBottomControlsBar(items) {
     }
 }
 
+/**
+ * Tick and draw the active feedback banner if any.
+ * @returns {void}
+ */
 export function drawActiveBanner() {
     if (ui.bannerTimer <= 0 || !ui.bannerText) return;
     ui.bannerTimer--;
-    const by = (ui.screen === UI_TITLE) ? 374 : 8;
+    const by = ui.screen === UI_TITLE ? 374 : 8;
     drawRoundedBox(130, by, 380, 28, COL_HUD_BG, ui.bannerColor || COL_GOLD, false);
     drawBoxText(130, by, 380, 28, ui.bannerText, 0.76, ui.bannerColor || COL_GOLD, ALIGN_HCENTER, 10);
 }
@@ -1123,13 +1630,26 @@ export function drawActiveBanner() {
 // Game Sprite Drawing Helpers
 // =========================================================================
 
+/** @type {Record<string, { gx: number; gy: number }>} */
 const SEAL_ATLAS_POS = {
-    Gold:   { gx: 2, gy: 0 },
+    Gold: { gx: 2, gy: 0 },
     Purple: { gx: 4, gy: 4 },
-    Red:    { gx: 5, gy: 4 },
-    Blue:   { gx: 6, gy: 4 },
+    Red: { gx: 5, gy: 4 },
+    Blue: { gx: 6, gy: 4 },
 };
 
+/** @type {Record<string, number>} */
+const SUIT_ROW_TABLE = SUIT_ROW;
+
+/**
+ * Draw the back sprite of a deck.
+ * @param {string} deckId
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @returns {void}
+ */
 export function drawDeckBackSprite(deckId, x, y, w, h) {
     const def = DECK_BY_ID[deckId] || DECK_BY_ID["b_red"];
     const gx = def ? def.backGx : 0;
@@ -1142,33 +1662,70 @@ export function drawDeckBackSprite(deckId, x, y, w, h) {
     }
 }
 
+/**
+ * Compute the current animated polychrome palette index.
+ * @param {number} phase
+ * @returns {number}
+ */
 function getEditionCycleIdx(phase) {
     return Math.abs(Math.floor(ui.bgTime * 3.5 + (phase || 0))) % 6;
 }
 
+/**
+ * Resolve the texture tint color for a card or Joker edition.
+ * @param {JokerEdition | CardEdition | null | undefined} edition
+ * @param {number} phase
+ * @returns {AthenaColor}
+ */
 function getEditionTint(edition, phase) {
     if (!edition) return TEX_NORMAL;
-    if (edition === "foil") return TEX_FOIL;
-    if (edition === "holo") return TEX_HOLO;
-    if (edition === "polychrome") return TEX_POLY_CYCLE[getEditionCycleIdx(phase)];
-    if (edition === "negative") return TEX_NEGATIVE;
-    return TEX_NORMAL;
+    switch (edition) {
+        case "foil":
+            return TEX_FOIL;
+        case "holo":
+            return TEX_HOLO;
+        case "polychrome":
+            return TEX_POLY_CYCLE[getEditionCycleIdx(phase)];
+        case "negative":
+            return TEX_NEGATIVE;
+        default:
+            return assertNever(edition);
+    }
 }
 
+/**
+ * Draw an animated edition border and shimmer overlay over a card or Joker.
+ * @param {JokerEdition | CardEdition | null | undefined} edition
+ * @param {number} dx
+ * @param {number} dy
+ * @param {number} dw
+ * @param {number} dh
+ * @param {number} phase
+ * @returns {void}
+ */
 function drawEditionOverlay(edition, dx, dy, dw, dh, phase) {
     if (!edition || dw < 8 || dh < 12) return;
     let rimCol = COL_ED_FOIL_RIM;
     let shineCol = COL_ED_FOIL_SHINE;
-    if (edition === "holo") {
-        rimCol = COL_ED_HOLO_RIM;
-        shineCol = COL_ED_HOLO_SHINE;
-    } else if (edition === "polychrome") {
-        const ci = getEditionCycleIdx(phase);
-        rimCol = COL_ED_POLY_RIM_CYCLE[ci];
-        shineCol = COL_ED_POLY_SHINE_CYCLE[ci];
-    } else if (edition === "negative") {
-        rimCol = COL_ED_NEG_RIM;
-        shineCol = COL_ED_NEG_SHINE;
+    switch (edition) {
+        case "foil":
+            break;
+        case "holo":
+            rimCol = COL_ED_HOLO_RIM;
+            shineCol = COL_ED_HOLO_SHINE;
+            break;
+        case "polychrome": {
+            const ci = getEditionCycleIdx(phase);
+            rimCol = COL_ED_POLY_RIM_CYCLE[ci];
+            shineCol = COL_ED_POLY_SHINE_CYCLE[ci];
+            break;
+        }
+        case "negative":
+            rimCol = COL_ED_NEG_RIM;
+            shineCol = COL_ED_NEG_SHINE;
+            break;
+        default:
+            assertNever(edition);
     }
     // 4-sided edition frame
     drawRect(dx, dy, dw, 2, rimCol);
@@ -1185,6 +1742,18 @@ function drawEditionOverlay(edition, dx, dy, dw, dh, phase) {
     drawRect(dx + 2, sy, dw - 4, bandH, shineCol);
 }
 
+/**
+ * Draw a playing card with enhancement, rank/suit, edition shimmer, seal, and debuff marker.
+ * @param {Card} card
+ * @param {BalatroRun | null | undefined} runObj
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {boolean} dimmed
+ * @param {boolean} revealFaceDown
+ * @returns {void}
+ */
 export function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFaceDown) {
     const yOff = Math.round(card.animY || 0);
     const pop = Math.round(card.popScale || 0);
@@ -1197,13 +1766,13 @@ export function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFa
     drawCardFill(dx - 1, dy - 1, dw + 2, dh + 2, COL_BLACK);
 
     if (card.faceDown && !revealFaceDown) {
-        const deckId = (runObj && runObj.deckKey) ? runObj.deckKey : "b_red";
+        const deckId = runObj && runObj.deckKey ? runObj.deckKey : "b_red";
         drawDeckBackSprite(deckId, dx, dy, dw, dh);
         return;
     }
 
     const edTint = dimmed ? TEX_DIMMED : getEditionTint(card.edition, dx * 0.04);
-    const enh = card.enhancement ? ENHANCEMENTS[card.enhancement] : null;
+    const enh = card.enhancement ? ENHANCEMENT_TABLE[card.enhancement] : null;
 
     if (enh && TEX.enhancers) {
         if (card.enhancement === "m_glass") {
@@ -1216,7 +1785,6 @@ export function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFa
         else if (card.edition === "foil") baseFill = COL_CARD_FOIL;
         else if (card.edition === "holo") baseFill = COL_CARD_HOLO;
         else if (card.edition === "polychrome") baseFill = COL_CARD_POLY_CYCLE[getEditionCycleIdx(dx * 0.04)];
-        else if (card.edition === "negative") baseFill = COL_CARD_NEG;
         drawCardFill(dx, dy, dw, dh, baseFill);
         drawRect(dx + 2, dy + 1, dw - 4, 1, COL_GRAY);
         drawRect(dx + 2, dy + dh - 2, dw - 4, 1, COL_GRAY);
@@ -1227,11 +1795,11 @@ export function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFa
     // Rank & Suit (omitted for Stone Cards; uses High-Contrast deck when enabled)
     if (card.enhancement !== "m_stone") {
         const col = card.col !== undefined ? card.col : 0;
-        const row = card.row !== undefined ? card.row : (SUIT_ROW[card.suit] || 0);
+        const row = card.row !== undefined ? card.row : SUIT_ROW_TABLE[card.suit] || 0;
         const isLow = col < 7;
         const useHc = ui.highContrast && TEX.deckHc0 && TEX.deckHc1;
-        const dTex = isLow ? (useHc ? TEX.deckHc0 : TEX.deck0) : (useHc ? TEX.deckHc1 : TEX.deck1);
-        const dCol = isLow ? col : (col - 7);
+        const dTex = isLow ? (useHc ? TEX.deckHc0 : TEX.deck0) : useHc ? TEX.deckHc1 : TEX.deck1;
+        const dCol = isLow ? col : col - 7;
         drawTile(dTex, dCol, row, DECK_SRC_W, DECK_SRC_H, dx, dy, dw, dh, dimmed ? TEX_DIMMED : edTint, 0);
     }
 
@@ -1243,7 +1811,19 @@ export function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFa
     // Seal overlay from TEX.enhancers drawn crisp on top
     if (card.seal && SEAL_ATLAS_POS[card.seal] && TEX.enhancers) {
         const sp = SEAL_ATLAS_POS[card.seal];
-        drawTile(TEX.enhancers, sp.gx, sp.gy, ENH_SRC_W, ENH_SRC_H, dx, dy, dw, dh, dimmed ? TEX_DIMMED : TEX_NORMAL, 0);
+        drawTile(
+            TEX.enhancers,
+            sp.gx,
+            sp.gy,
+            ENH_SRC_W,
+            ENH_SRC_H,
+            dx,
+            dy,
+            dw,
+            dh,
+            dimmed ? TEX_DIMMED : TEX_NORMAL,
+            0
+        );
     }
 
     // Debuff slash X
@@ -1253,6 +1833,7 @@ export function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFa
     }
 }
 
+/** @type {readonly { gx: number; gy: number }[]} */
 export const STAKE_STICKER_POS = [
     { gx: 1, gy: 0 }, // 1 White
     { gx: 2, gy: 0 }, // 2 Red
@@ -1264,13 +1845,44 @@ export const STAKE_STICKER_POS = [
     { gx: 3, gy: 1 }, // 8 Gold
 ];
 
+/**
+ * Draw a stake completion sticker overlay at the given bounds.
+ * @param {number} stakeLevel
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @returns {void}
+ */
 export function drawStakeStickerSprite(stakeLevel, x, y, w, h) {
     if (!TEX.stickers || !stakeLevel || stakeLevel < 1) return;
     const pos = STAKE_STICKER_POS[Math.min(8, Math.max(1, stakeLevel)) - 1];
     if (!pos) return;
-    drawTile(TEX.stickers, pos.gx, pos.gy, JOKER_SRC_W, JOKER_SRC_H, Math.round(x), Math.round(y), Math.round(w), Math.round(h), TEX_NORMAL, 0);
+    drawTile(
+        TEX.stickers,
+        pos.gx,
+        pos.gy,
+        JOKER_SRC_W,
+        JOKER_SRC_H,
+        Math.round(x),
+        Math.round(y),
+        Math.round(w),
+        Math.round(h),
+        TEX_NORMAL,
+        0
+    );
 }
 
+/**
+ * Draw a Joker sprite with edition shimmer, stake stickers, and status overlays.
+ * @param {{ gx?: number; gy?: number; popScale?: number; flipped?: boolean; debuffed?: boolean; edition?: JokerEdition | null; eternal?: boolean; perishTally?: number | null; rental?: boolean; pinned?: boolean } | null | undefined} joker
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {DrawJokerOpts} [opts]
+ * @returns {void}
+ */
 export function drawJokerSprite(joker, x, y, w, h, opts) {
     if (!joker) return;
     const pop = Math.round(joker.popScale || 0);
@@ -1280,7 +1892,7 @@ export function drawJokerSprite(joker, x, y, w, h, opts) {
     const dh = Math.round(h + pop);
 
     if (joker.flipped) {
-        const deckId = (opts && opts.deckKey) ? opts.deckKey : "b_red";
+        const deckId = opts && opts.deckKey ? opts.deckKey : "b_red";
         drawDeckBackSprite(deckId, dx, dy, dw, dh);
         return;
     }
@@ -1295,7 +1907,7 @@ export function drawJokerSprite(joker, x, y, w, h, opts) {
     }
 
     // Highest beaten Stake sticker (Completionist++ overlay, top-right)
-    if (opts && opts.stakeSticker > 0) {
+    if (opts && opts.stakeSticker && opts.stakeSticker > 0) {
         drawStakeStickerSprite(opts.stakeSticker, dx, dy, dw, dh);
     }
 
@@ -1306,7 +1918,15 @@ export function drawJokerSprite(joker, x, y, w, h, opts) {
         } else if (joker.perishTally !== null && joker.perishTally !== undefined) {
             drawTile(TEX.stickers, 0, 2, JOKER_SRC_W, JOKER_SRC_H, dx, dy, dw, dh, TEX_NORMAL, 0);
             // Bottom-right perish counter badge (never overlaps top-right C++ Stake Sticker)
-            drawRoundedBox(dx + dw - 14, dy + dh - 14, 13, 13, COL_HUD_WELL, joker.perishTally === 0 ? COL_MULT : COL_PURPLE, true);
+            drawRoundedBox(
+                dx + dw - 14,
+                dy + dh - 14,
+                13,
+                13,
+                COL_HUD_WELL,
+                joker.perishTally === 0 ? COL_MULT : COL_PURPLE,
+                true
+            );
             drawText(dx + dw - 8, dy + dh - 15, String(joker.perishTally), 0.54, COL_WHITE, ALIGN_HCENTER);
         }
         if (joker.rental) {
@@ -1325,6 +1945,15 @@ export function drawJokerSprite(joker, x, y, w, h, opts) {
     }
 }
 
+/**
+ * Draw a Tarot, Planet, or Spectral card sprite.
+ * @param {{ id?: string; gx?: number; gy?: number; negative?: boolean } | null | undefined} item
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @returns {void}
+ */
 export function drawConsumableSprite(item, x, y, w, h) {
     if (!item) return;
     const dx = Math.round(x);
@@ -1342,34 +1971,88 @@ export function drawConsumableSprite(item, x, y, w, h) {
     }
 }
 
+/**
+ * Draw a Voucher sprite from vouchers.png.
+ * @param {VoucherDef | null | undefined} voucherDef
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @returns {void}
+ */
 export function drawVoucherSprite(voucherDef, x, y, w, h) {
     if (!voucherDef) return;
     drawRect(x + 3, y + 4, w, h, COL_SHADOW);
     drawTile(TEX.vouchers, voucherDef.gx || 0, voucherDef.gy || 0, SHOP_SRC_W, SHOP_SRC_H, x, y, w, h, TEX_NORMAL, 0);
 }
 
+/**
+ * Draw a Booster Pack sprite from boosters.png.
+ * @param {{ gx?: number; gy?: number } | null | undefined} boosterDef
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @returns {void}
+ */
 export function drawBoosterSprite(boosterDef, x, y, w, h) {
     if (!boosterDef) return;
     drawRect(x + 3, y + 4, w, h, COL_SHADOW);
     drawTile(TEX.boosters, boosterDef.gx || 0, boosterDef.gy || 0, SHOP_SRC_W, SHOP_SRC_H, x, y, w, h, TEX_NORMAL, 0);
 }
 
+/**
+ * Draw a Blind token sprite from blinds.png.
+ * @param {string | BlindDef | null | undefined} blindIdOrProto
+ * @param {number} x
+ * @param {number} y
+ * @param {number} size
+ * @returns {void}
+ */
 export function drawBlindSprite(blindIdOrProto, x, y, size) {
-    const p = (typeof blindIdOrProto === "string") ? BLIND_BY_ID[blindIdOrProto] : blindIdOrProto;
-    const gx = p ? (p.gx || 0) : 0;
-    const gy = p ? (p.gy || 0) : 0;
+    const p = typeof blindIdOrProto === "string" ? BLIND_BY_ID[blindIdOrProto] : blindIdOrProto;
+    const gx = p ? p.gx || 0 : 0;
+    const gy = p ? p.gy || 0 : 0;
     drawTile(TEX.blinds, gx, gy, BLIND_SRC_W, BLIND_SRC_H, x + 1, y + 2, size, size, COL_SHADOW, 0);
     drawTile(TEX.blinds, gx, gy, BLIND_SRC_W, BLIND_SRC_H, x, y, size, size, TEX_NORMAL, 0);
 }
 
+/**
+ * Draw a Skip Tag icon from tags.png.
+ * @param {TagDef | null | undefined} tagDef
+ * @param {number} x
+ * @param {number} y
+ * @param {number} size
+ * @returns {void}
+ */
 export function drawTagSprite(tagDef, x, y, size) {
     if (!tagDef) return;
     drawTile(TEX.tags, tagDef.gx || 0, tagDef.gy || 0, TAG_SRC_W, TAG_SRC_H, x + 1, y + 2, size, size, COL_SHADOW, 0);
     drawTile(TEX.tags, tagDef.gx || 0, tagDef.gy || 0, TAG_SRC_W, TAG_SRC_H, x, y, size, size, TEX_NORMAL, 0);
 }
 
+/**
+ * Draw a Stake Chip icon from chips.png.
+ * @param {number} stakeLevel
+ * @param {number} x
+ * @param {number} y
+ * @param {number} size
+ * @returns {void}
+ */
 export function drawStakeChipSprite(stakeLevel, x, y, size) {
     const st = STAKE_DEFS[(stakeLevel || 1) - 1] || STAKE_DEFS[0];
-    drawTile(TEX.chips, st.chipGx || 0, st.chipGy || 0, CHIP_SRC_W, CHIP_SRC_H, x + 1, y + 2, size, size, COL_SHADOW, 0);
+    drawTile(
+        TEX.chips,
+        st.chipGx || 0,
+        st.chipGy || 0,
+        CHIP_SRC_W,
+        CHIP_SRC_H,
+        x + 1,
+        y + 2,
+        size,
+        size,
+        COL_SHADOW,
+        0
+    );
     drawTile(TEX.chips, st.chipGx || 0, st.chipGy || 0, CHIP_SRC_W, CHIP_SRC_H, x, y, size, size, TEX_NORMAL, 0);
 }

@@ -1,0 +1,32 @@
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+indent-width = 4
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.format]
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = ["pycdlib", "pycdlib.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+
+[tool.uppercut-scratch-runs]
+project = "balatro-ps2"
+variable = "BALATRO_PS2_SCRATCH"
+
+[tool.uppercut-scratch-runs.roots]
+windows = ["~/scratch/balatro-ps2"]
+wsl = ["/tmp/balatro-ps2-scratch"]
+default = ["~/scratch/balatro-ps2"]

@@ -3,9 +3,20 @@
 import { cardFrontFromIndex, makeCard, changeCardSuit } from "./cards.js";
 import { DECK_BY_ID } from "./items_data.js";
 
+/** @typedef {import("./contracts.js").Suit} Suit */
+/** @typedef {import("./contracts.js").CardFront} CardFront */
+/** @typedef {import("./contracts.js").Card} Card */
+/** @typedef {import("./contracts.js").DeckStartingParams} DeckStartingParams */
+/** @typedef {import("./contracts.js").RngState} RngState */
+
+/**
+ * @param {string} deckKey
+ * @returns {DeckStartingParams}
+ */
 export function startingParams(deckKey) {
     const def = DECK_BY_ID[deckKey] || DECK_BY_ID["b_red"];
     const c = def.config || {};
+    /** @type {DeckStartingParams} */
     const p = {
         dollars: 4,
         handSize: 8,
@@ -50,10 +61,18 @@ export function startingParams(deckKey) {
     return p;
 }
 
+/** @type {Record<Suit, number>} */
 const SUIT_ORDER = { Clubs: 0, Diamonds: 1, Hearts: 2, Spades: 3 };
+/** @type {Record<number, number>} */
 const RANK_CHAR_ORDER = { 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 14: 10, 11: 11, 13: 12, 12: 13, 10: 14 };
 
+/**
+ * @param {DeckStartingParams} params
+ * @param {RngState} rng
+ * @returns {Card[]}
+ */
 export function buildDeck(params, rng) {
+    /** @type {CardFront[]} */
     const protos = [];
     for (let k = 0; k < 52; k++) {
         let front = cardFrontFromIndex(k);
@@ -72,6 +91,7 @@ export function buildDeck(params, rng) {
         if (sa !== sb) return sa - sb;
         return RANK_CHAR_ORDER[a.rank] - RANK_CHAR_ORDER[b.rank];
     });
+    /** @type {Card[]} */
     const cards = [];
     for (let i = 0; i < protos.length; i++) {
         const card = makeCard(protos[i].rank, protos[i].suit, i + 1);

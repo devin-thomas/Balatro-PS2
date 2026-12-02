@@ -1,5 +1,77 @@
 import { buildPs2IsoImage } from "./iso9660.js";
 
+/**
+ * @typedef {string | number} LuaPrimitive
+ */
+
+/**
+ * @typedef {Record<string, LuaPrimitive>} LuaExtraConfig
+ */
+
+/**
+ * @typedef {Record<string, LuaPrimitive | LuaExtraConfig>} LuaItemConfig
+ */
+
+/**
+ * @typedef {object} LocEntry
+ * @property {string} name
+ * @property {string[]} lines
+ */
+
+/**
+ * @typedef {object} GameItemBase
+ * @property {string} id
+ * @property {number} [order]
+ * @property {number} [level]
+ * @property {string} name
+ * @property {string[]} [desc]
+ * @property {string[]} [unlock]
+ * @property {string} [loc_key]
+ * @property {string} [hand_type]
+ * @property {number} [rarity]
+ * @property {number} [cost]
+ * @property {number} [sheet]
+ * @property {number} [gx]
+ * @property {number} [gy]
+ * @property {number} [back_gx]
+ * @property {number} [back_gy]
+ * @property {boolean} [hidden]
+ * @property {number} [dollars]
+ * @property {number} [mult]
+ * @property {boolean} [is_boss]
+ * @property {boolean} [showdown]
+ * @property {string | null} [suit_debuff]
+ * @property {boolean} [face_debuff]
+ * @property {LuaItemConfig} [config]
+ */
+
+/**
+ * @typedef {object} PokerHandItem
+ * @property {string} id
+ * @property {string} name
+ * @property {number} chips
+ * @property {number} mult
+ * @property {number} l_chips
+ * @property {number} l_mult
+ */
+
+/**
+ * @typedef {object} PipelineFileEntry
+ * @property {string} path
+ * @property {Uint8Array} data
+ */
+
+/**
+ * @typedef {object} BrowserIsoCallbacks
+ * @property {(stageNum: number, ratio: number, message: string) => void} onStage
+ * @property {(name: string, sourceCanvas: HTMLCanvasElement) => void} [onPreview]
+ */
+
+/**
+ * Extracts the embedded LOVE/ZIP payload from a `Balatro.exe` or `.love`/`.zip` buffer.
+ * @param {ArrayBuffer} arrayBuffer
+ * @returns {ArrayBuffer}
+ */
 export function extractZipPayload(arrayBuffer) {
     const bytes = new Uint8Array(arrayBuffer);
     const view = new DataView(arrayBuffer);
@@ -15,7 +87,7 @@ export function extractZipPayload(arrayBuffer) {
         }
     }
     if (eocdPos === -1) {
-        throw new Error("Arquivo inválido: assinatura LÖVE/ZIP não encontrada em Balatro.exe.");
+        throw new Error("Invalid file: LOVE/ZIP signature not found in Balatro.exe.");
     }
     const cdSize = view.getUint32(eocdPos + 12, true);
     const cdOffset = view.getUint32(eocdPos + 16, true);
@@ -29,22 +101,27 @@ export function extractZipPayload(arrayBuffer) {
             return arrayBuffer.slice(i);
         }
     }
-    throw new Error("Não foi possível localizar o pacote interno dentro do executável.");
+    throw new Error("Could not locate the embedded game archive inside the executable.");
 }
 
-function stripAccents(str) {
-    if (!str) return "";
-    return String(str).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-}
-
-function cleanLocLine(str, keepAccents = true) {
+/**
+ * Strips Balatro inline formatting tags from a localization line.
+ * @param {string} str
+ * @returns {string}
+ */
+function cleanLocLine(str) {
     let noTags = String(str || "").replace(/\{(?:[A-Za-z][^}]*)?\}/g, "");
     noTags = noTags.replace(/\{/g, "(").replace(/\}/g, ")");
-    const out = keepAccents ? noTags : stripAccents(noTags);
-    return out.replace(/  +/g, " ").trim();
+    return noTags.replace(/  +/g, " ").trim();
 }
 
+/**
+ * Parses unlock description lines for Jokers and Vouchers from English Lua localization.
+ * @param {string} content
+ * @returns {Record<string, string[]>}
+ */
 function parseUnlockMap(content) {
+    /** @type {Record<string, string[]>} */
     const result = {};
     const entryPat = /^\s{12}([jv]_[a-z0-9_]+)\s*=\s*\{([\s\S]*?)^\s{12}\},/gm;
     let em;
@@ -53,11 +130,12 @@ function parseUnlockMap(content) {
         const um = /unlock\s*=\s*\{([\s\S]*?)\r?\n\s+\}/.exec(em[2]);
         if (!um) continue;
         const strPat = /"([^"]*)"/g;
+        /** @type {string[]} */
         const lines = [];
         let sm;
         while ((sm = strPat.exec(um[1])) !== null) {
             if (sm[1].includes("#2#")) continue;
-            const cl = cleanLocLine(sm[1], true);
+            const cl = cleanLocLine(sm[1]);
             if (cl) lines.push(cl);
         }
         if (lines.length > 0 && !(k in result)) {
@@ -67,16 +145,23 @@ function parseUnlockMap(content) {
     return result;
 }
 
+/**
+ * Parses challenge names and rule lines from English Lua localization.
+ * @param {string} content
+ * @returns {{ names: Record<string, string>, rules: Record<string, string[]> }}
+ */
 function parseChallengeLoc(content) {
+    /** @type {Record<string, string>} */
     const names = {};
     const cm = /challenge_names\s*=\s*\{([\s\S]*?)\r?\n\s*\}/.exec(content);
     if (cm) {
         const np = /(c_[a-z0-9_]+)\s*=\s*"([^"]+)"/g;
         let nm;
         while ((nm = np.exec(cm[1])) !== null) {
-            names[nm[1]] = cleanLocLine(nm[2], true);
+            names[nm[1]] = cleanLocLine(nm[2]);
         }
     }
+    /** @type {Record<string, string[]>} */
     const rules = {};
     const rm = /v_text\s*=\s*\{([\s\S]*?)\r?\n\s{8}\},/.exec(content);
     if (rm) {
@@ -85,10 +170,11 @@ function parseChallengeLoc(content) {
         while ((rl = rp.exec(rm[1])) !== null) {
             const rk = rl[1];
             const sp = /"([^"]*)"/g;
+            /** @type {string[]} */
             const lines = [];
             let sm;
             while ((sm = sp.exec(rl[2])) !== null) {
-                const cl = cleanLocLine(sm[1], true);
+                const cl = cleanLocLine(sm[1]);
                 if (cl) lines.push(cl);
             }
             if (lines.length > 0) rules[rk] = lines;
@@ -97,36 +183,61 @@ function parseChallengeLoc(content) {
     return { names, rules };
 }
 
+/**
+ * Resolves `#1#` placeholders inside unlock requirement lines.
+ * @param {readonly string[]} lines
+ * @param {string} ucStr
+ * @returns {string[]}
+ */
 function resolveUnlockVars(lines, ucStr) {
     if (!lines || lines.length === 0) return [];
     let val = "";
     if (ucStr) {
-        const pats = [/count\s*=\s*(\d+)/, /chips\s*=\s*(\d+)/, /n_rounds\s*=\s*(\d+)/, /ante\s*=\s*(\d+)/, /tarot_count\s*=\s*(\d+)/, /planet_count\s*=\s*(\d+)/, /extra\s*=\s*(\d+)/];
+        const pats = [
+            /count\s*=\s*(\d+)/,
+            /chips\s*=\s*(\d+)/,
+            /n_rounds\s*=\s*(\d+)/,
+            /ante\s*=\s*(\d+)/,
+            /tarot_count\s*=\s*(\d+)/,
+            /planet_count\s*=\s*(\d+)/,
+            /extra\s*=\s*(\d+)/,
+        ];
         for (const pat of pats) {
             const mm = pat.exec(ucStr);
-            if (mm) { val = mm[1]; break; }
+            if (mm) {
+                val = mm[1];
+                break;
+            }
         }
         if (!val) {
             const sm = /extra\s*=\s*'([^']+)'/.exec(ucStr);
             if (sm) val = sm[1];
         }
     }
-    return lines.map(ln => ln.replace(/#1#/g, val));
+    return lines.map((ln) => ln.replace(/#1#/g, val));
 }
 
-function parseLuaLocContent(content, keepAccents = true) {
+/**
+ * Parses `key = { name = "...", text = { ... } }` localization entries from `en-us.lua`.
+ * @param {string} content
+ * @returns {Record<string, LocEntry>}
+ */
+function parseLuaLocContent(content) {
+    /** @type {Record<string, LocEntry>} */
     const result = {};
-    const pat = /\b([a-z]+_[a-z0-9_]+)\s*=\s*\{\s*name\s*=\s*"([^"]+)"(?:,\s*text\s*=\s*\{((?:\s*"[^"]*"\s*,?)+)\s*\})?/gs;
+    const pat =
+        /\b([a-z]+_[a-z0-9_]+)\s*=\s*\{\s*name\s*=\s*"([^"]+)"(?:,\s*text\s*=\s*\{((?:\s*"[^"]*"\s*,?)+)\s*\})?/gs;
     let m;
     while ((m = pat.exec(content)) !== null) {
         const k = m[1];
-        const name = cleanLocLine(m[2], keepAccents);
+        const name = cleanLocLine(m[2]);
         const tblock = m[3] || "";
         const strPat = /"([^"]*)"/g;
+        /** @type {string[]} */
         const lines = [];
         let sm;
         while ((sm = strPat.exec(tblock)) !== null) {
-            const cl = cleanLocLine(sm[1], keepAccents);
+            const cl = cleanLocLine(sm[1]);
             if (cl) lines.push(cl);
         }
         if (!result[k] || (lines.length > 0 && result[k].lines.length === 0)) {
@@ -136,34 +247,11 @@ function parseLuaLocContent(content, keepAccents = true) {
     return result;
 }
 
-function parsePtSection(ptText, sectionName) {
-    const secRegex = new RegExp(`^\\s{8}${sectionName}=\\{\\r?\\n([\\s\\S]*?)^\\s{8}\\},`, "m");
-    const m = secRegex.exec(ptText);
-    if (!m) return {};
-    const block = m[1];
-    const entries = {};
-    const itemPat = /^\s{12}([a-zA-Z0-9_]+)=\{\r?\n([\s\S]*?)^\s{12}\},/gm;
-    let im;
-    while ((im = itemPat.exec(block)) !== null) {
-        const key = im[1];
-        const body = im[2];
-        const nm = /name="([^"]*)"/.exec(body);
-        const name = nm ? stripAccents(nm[1]) : key;
-        const tm = /text=\{\r?\n([\s\S]*?)\r?\n\s{16}\}/.exec(body);
-        const lines = [];
-        if (tm) {
-            const strPat = /"([^"]*)"/g;
-            let lm;
-            while ((lm = strPat.exec(tm[1])) !== null) {
-                const cl = cleanLocLine(lm[1], false);
-                if (cl) lines.push(cl);
-            }
-        }
-        entries[key] = { name, text: lines };
-    }
-    return entries;
-}
-
+/**
+ * Parses a scalar Lua number, fraction, or quoted string literal.
+ * @param {string} valStr
+ * @returns {LuaPrimitive}
+ */
 function parseLuaNum(valStr) {
     const s = String(valStr).trim();
     if (s.includes("/")) {
@@ -180,70 +268,330 @@ function parseLuaNum(valStr) {
     return s.replace(/^['"]|['"]$/g, "");
 }
 
-export function generateBalatroDataJs(ptText, enText, gameLua) {
-    const ptJokers = parsePtSection(ptText, "Joker");
-    const ptTarots = parsePtSection(ptText, "Tarot");
-    const ptPlanets = parsePtSection(ptText, "Planet");
-    const ptSpectrals = parsePtSection(ptText, "Spectral");
-    const ptVouchers = parsePtSection(ptText, "Voucher");
-    const ptBacks = parsePtSection(ptText, "Back");
-    const ptBlinds = parsePtSection(ptText, "Blind");
-    const ptEnhanced = parsePtSection(ptText, "Enhanced");
+/** @type {Record<string, string>} */
+const HAND_EN = {
+    "Flush Five": "Flush Five",
+    "Flush House": "Flush House",
+    "Five of a Kind": "Five of a Kind",
+    "Straight Flush": "Straight Flush",
+    "Four of a Kind": "Four of a Kind",
+    "Full House": "Full House",
+    Flush: "Flush",
+    Straight: "Straight",
+    "Three of a Kind": "Three of a Kind",
+    "Two Pair": "Two Pair",
+    Pair: "Pair",
+    "High Card": "High Card",
+};
 
-    const HAND_PT = {
-        "Flush Five": "Flush Five",
-        "Flush House": "Flush House",
-        "Five of a Kind": "Quina",
-        "Straight Flush": "Straight Flush",
-        "Four of a Kind": "Quadra",
-        "Full House": "Full House",
-        "Flush": "Flush",
-        "Straight": "Sequencia",
-        "Three of a Kind": "Trinca",
-        "Two Pair": "Dois Pares",
-        "Pair": "Par",
-        "High Card": "Carta Alta"
-    };
-    const HAND_EN = {
-        "Flush Five": "Flush Five",
-        "Flush House": "Flush House",
-        "Five of a Kind": "Five of a Kind",
-        "Straight Flush": "Straight Flush",
-        "Four of a Kind": "Four of a Kind",
-        "Full House": "Full House",
-        "Flush": "Flush",
-        "Straight": "Straight",
-        "Three of a Kind": "Three of a Kind",
-        "Two Pair": "Two Pair",
-        "Pair": "Pair",
-        "High Card": "High Card"
-    };
-    const SUIT_PT = {
-        Hearts: "Copas",
-        Diamonds: "Ouros",
-        Spades: "Espadas",
-        Clubs: "Paus"
-    };
-    const SUIT_EN = {
-        Hearts: "Hearts",
-        Diamonds: "Diamonds",
-        Spades: "Spades",
-        Clubs: "Clubs"
-    };
-    const ENH_PT = {};
-    for (const [k, v] of Object.entries(ptEnhanced)) ENH_PT[k] = v.name;
-    const ENH_EN = {
-        m_bonus: "Bonus Card", m_mult: "Mult Card", m_wild: "Wild Card",
-        m_glass: "Glass Card", m_steel: "Steel Card", m_stone: "Stone Card",
-        m_gold: "Gold Card", m_lucky: "Lucky Card"
-    };
+/** @type {Record<string, string>} */
+const SUIT_EN = {
+    Hearts: "Hearts",
+    Diamonds: "Diamonds",
+    Spades: "Spades",
+    Clubs: "Clubs",
+};
 
+/** @type {Record<string, string>} */
+const ENH_EN = {
+    m_bonus: "Bonus Card",
+    m_mult: "Mult Card",
+    m_wild: "Wild Card",
+    m_glass: "Glass Card",
+    m_steel: "Steel Card",
+    m_stone: "Stone Card",
+    m_gold: "Gold Card",
+    m_lucky: "Lucky Card",
+};
+
+/**
+ * Resolves `#1#..#4#` placeholder values for a Balatro item config.
+ * @param {string} cSetType
+ * @param {LuaItemConfig} cfgObj
+ * @param {string} itemKey
+ * @returns {Record<string, string>}
+ */
+function resolveVars(cSetType, cfgObj, itemKey) {
+    let v1 = "";
+    let v2 = "";
+    let v3 = "";
+    let v4 = "";
+    const rawEx = cfgObj && typeof cfgObj === "object" ? cfgObj.extra : undefined;
+    const exObj = rawEx && typeof rawEx === "object" ? rawEx : null;
+
+    if (cSetType === "Joker") {
+        if ("mult" in cfgObj && typeof cfgObj.mult === "number" && cfgObj.mult > 0) {
+            v1 = String(cfgObj.mult);
+        } else if ("t_mult" in cfgObj) {
+            const handKey = typeof cfgObj.type === "string" ? cfgObj.type : "Pair";
+            v1 = String(cfgObj.t_mult);
+            v2 = HAND_EN[handKey] || handKey;
+        } else if ("t_chips" in cfgObj) {
+            const handKey = typeof cfgObj.type === "string" ? cfgObj.type : "Pair";
+            v1 = String(cfgObj.t_chips);
+            v2 = HAND_EN[handKey] || handKey;
+        } else if ("Xmult" in cfgObj && "type" in cfgObj) {
+            const handKey = typeof cfgObj.type === "string" ? cfgObj.type : "Pair";
+            v1 = String(cfgObj.Xmult);
+            v2 = HAND_EN[handKey] || handKey;
+        } else if (exObj) {
+            if ("s_mult" in exObj) {
+                const suitKey = typeof exObj.suit === "string" ? exObj.suit : "Hearts";
+                v1 = String(exObj.s_mult);
+                v2 = SUIT_EN[suitKey] || "Hearts";
+            } else if ("mult" in exObj && "size" in exObj) {
+                v1 = String(exObj.mult);
+                v2 = String(exObj.size);
+            } else if ("mult" in exObj && "d_remaining" in exObj) {
+                v1 = String(exObj.mult);
+                v2 = String(exObj.d_remaining);
+            } else if ("mult" in exObj && "chips" in exObj) {
+                v1 = String(exObj.mult);
+                v2 = String(exObj.chips);
+            } else if ("mult" in exObj && "odds" in exObj) {
+                v1 = String(exObj.mult);
+                v2 = "1";
+                v3 = String(exObj.odds);
+            } else if ("Xmult" in exObj && "odds" in exObj) {
+                if (itemKey === "j_bloodstone") {
+                    v1 = "1";
+                    v2 = String(exObj.odds);
+                    v3 = String(exObj.Xmult);
+                } else {
+                    v1 = String(exObj.Xmult);
+                    v2 = "1";
+                    v3 = String(exObj.odds);
+                }
+            } else if ("Xmult" in exObj && "every" in exObj) {
+                v1 = String(exObj.Xmult);
+                v2 = String(Number(exObj.every) + 1);
+                v3 = String(exObj.every);
+            } else if ("Xmult" in exObj) {
+                v1 = String(exObj.Xmult);
+            } else if ("xmult" in exObj) {
+                v1 = String(exObj.xmult);
+                v2 = String(exObj.discards || 23);
+                v3 = String(exObj.discards || 23);
+                v4 = "1";
+            } else if ("chips" in exObj && "chip_mod" in exObj) {
+                if (itemKey === "j_castle") {
+                    v1 = String(exObj.chip_mod);
+                    v2 = SUIT_EN.Spades;
+                    v3 = String(exObj.chips);
+                } else {
+                    v1 = String(exObj.chips);
+                    v2 = String(exObj.chip_mod);
+                }
+            } else if ("chip_mod" in exObj && "h_size" in exObj) {
+                v1 = String(exObj.chip_mod);
+                v2 = String(exObj.h_size);
+            } else if ("h_size" in exObj && "h_mod" in exObj) {
+                v1 = String(exObj.h_size);
+                v2 = String(exObj.h_mod);
+            } else if ("h_size" in exObj && "h_plays" in exObj) {
+                v1 = String(exObj.h_size);
+                v2 = String(Math.abs(parseInt(String(exObj.h_plays), 10)));
+            } else if ("dollars" in exObj && "faces" in exObj) {
+                v1 = String(exObj.dollars);
+                v2 = String(exObj.faces);
+            } else if ("dollars" in exObj && "odds" in exObj) {
+                v1 = String(exObj.dollars);
+                v2 = "1";
+                v3 = String(exObj.odds);
+            } else if ("dollars" in exObj && "increase" in exObj) {
+                v1 = String(exObj.dollars);
+                v2 = String(exObj.increase);
+            } else if ("dollars" in exObj && "poker_hand" in exObj) {
+                const handKey = typeof exObj.poker_hand === "string" ? exObj.poker_hand : "High Card";
+                v1 = String(exObj.dollars);
+                v2 = HAND_EN[handKey] || "High Card";
+            } else if ("mult" in exObj && "dollars" in exObj) {
+                v1 = String(exObj.mult);
+                v2 = String(exObj.dollars);
+                v3 = "0";
+            } else if ("hand_add" in exObj) {
+                v1 = String(exObj.hand_add);
+                v2 = String(exObj.discard_sub);
+                v3 = "0";
+            } else if ("poker_hand" in exObj) {
+                const handKey = typeof exObj.poker_hand === "string" ? exObj.poker_hand : "Straight Flush";
+                v1 = HAND_EN[handKey] || "Straight Flush";
+            }
+        } else if (rawEx !== undefined && rawEx !== null) {
+            if (["j_8_ball", "j_space", "j_business", "j_hallucination"].includes(itemKey)) {
+                v1 = "1";
+                v2 = String(rawEx);
+            } else if (itemKey === "j_blackboard") {
+                v1 = String(rawEx);
+                v2 = SUIT_EN.Spades;
+                v3 = SUIT_EN.Clubs;
+            } else if (itemKey === "j_trousers") {
+                v1 = String(rawEx);
+                v2 = HAND_EN["Two Pair"];
+                v3 = "0";
+            } else if (itemKey === "j_ancient") {
+                v1 = String(rawEx);
+                v2 = SUIT_EN.Spades;
+            } else if (itemKey === "j_mail") {
+                v1 = String(rawEx);
+                v2 = "Ace";
+            } else if (itemKey === "j_idol") {
+                v1 = String(rawEx);
+                v2 = "Ace";
+                v3 = SUIT_EN.Spades;
+            } else if (itemKey === "j_ramen") {
+                v1 = String(cfgObj.Xmult || 2);
+                v2 = String(rawEx);
+            } else if (itemKey === "j_popcorn") {
+                v1 = String(cfgObj.mult || 20);
+                v2 = String(rawEx);
+            } else if (
+                [
+                    "j_constellation",
+                    "j_vampire",
+                    "j_hologram",
+                    "j_obelisk",
+                    "j_lucky_cat",
+                    "j_glass",
+                    "j_campfire",
+                    "j_throwback",
+                    "j_hit_the_road",
+                    "j_madness",
+                    "j_steel_joker",
+                    "j_caino",
+                ].includes(itemKey)
+            ) {
+                v1 = String(rawEx);
+                v2 = String(cfgObj.Xmult || 1);
+            } else {
+                v1 = String(rawEx);
+                v2 = "0";
+                v3 = "0";
+            }
+        } else if ("h_size" in cfgObj) {
+            v1 = String(cfgObj.d_size || cfgObj.h_size);
+            v2 = String(cfgObj.h_size);
+        } else if ("d_size" in cfgObj) {
+            v1 = String(cfgObj.d_size);
+        } else {
+            v1 = "1";
+            v2 = "0";
+        }
+    } else if (cSetType === "Tarot" || cSetType === "Spectral") {
+        if ("max_highlighted" in cfgObj) {
+            v1 = String(cfgObj.max_highlighted);
+            const modC = typeof cfgObj.mod_conv === "string" ? cfgObj.mod_conv : "";
+            if (modC in ENH_EN) v2 = ENH_EN[modC];
+            else if ("suit_conv" in cfgObj) {
+                const suitKey = String(cfgObj.suit_conv);
+                v2 = SUIT_EN[suitKey] || suitKey;
+            } else if ("extra" in cfgObj) v2 = String(cfgObj.extra);
+        } else if ("planets" in cfgObj) {
+            v1 = String(cfgObj.planets);
+        } else if ("tarots" in cfgObj) {
+            v1 = String(cfgObj.tarots);
+        } else if (exObj) {
+            v1 = String(exObj.destroy || 5);
+            v2 = String(exObj.dollars || 20);
+        } else if (rawEx !== undefined && rawEx !== null) {
+            if (itemKey === "c_wheel_of_fortune") {
+                v1 = "1";
+                v2 = String(rawEx);
+            } else {
+                v1 = String(rawEx);
+            }
+        }
+    } else if (cSetType === "Voucher") {
+        v1 = String(cfgObj.extra_disp || cfgObj.extra || 1);
+    } else if (cSetType === "Back") {
+        if (itemKey === "b_black") {
+            v1 = "1";
+            v2 = "1";
+        } else if (itemKey === "b_blue" || itemKey === "b_red") {
+            v1 = "1";
+        } else if (itemKey === "b_yellow") {
+            v1 = "10";
+        } else if (itemKey === "b_green") {
+            v1 = "2";
+            v2 = "1";
+        } else if (itemKey === "b_painted") {
+            v1 = "2";
+            v2 = "-1";
+        } else if (itemKey === "b_plasma") {
+            v1 = "2";
+        } else if (itemKey === "b_magic") {
+            v1 = "Crystal Ball";
+            v2 = "The Fool";
+        } else if (itemKey === "b_nebula") {
+            v1 = "Telescope";
+            v2 = "-1";
+        } else if (itemKey === "b_anaglyph") {
+            v1 = "Double Tag";
+        }
+    } else if (cSetType === "Booster") {
+        v1 = String(cfgObj.choose || 1);
+        v2 = String(cfgObj.extra || 3);
+    } else if (cSetType === "Tag") {
+        if (itemKey === "tag_orbital") {
+            v1 = "Poker Hand";
+            v2 = "3";
+        } else if (itemKey === "tag_juggle") {
+            v1 = "3";
+        } else if (itemKey === "tag_investment") {
+            v1 = "25";
+        } else if (itemKey === "tag_economy") {
+            v1 = "40";
+        } else if (itemKey === "tag_skip") {
+            v1 = "5";
+            v2 = "0";
+        } else if (itemKey === "tag_top_up") {
+            v1 = "2";
+        } else {
+            v1 = "1";
+            v2 = "0";
+        }
+    }
+    return { 1: v1, 2: v2, 3: v3, 4: v4 };
+}
+
+/**
+ * Substitutes `#n#` placeholders into localization lines.
+ * @param {readonly string[]} linesList
+ * @param {Record<string, string>} vmap
+ * @returns {string[]}
+ */
+function applyVars(linesList, vmap) {
+    return (linesList || [])
+        .map((ln) => {
+            let out = ln;
+            for (const [pk, pv] of Object.entries(vmap)) {
+                out = out.replaceAll(`#${pk}#`, pv);
+            }
+            return out.replace(/#\d+#/g, "1");
+        })
+        .filter(Boolean);
+}
+
+/**
+ * Generates the English-only `balatro_data.js` module string from `en-us.lua` and `game.lua`.
+ * @param {string} enText
+ * @param {string} gameLua
+ * @returns {string}
+ */
+export function generateBalatroDataJs(enText, gameLua) {
+    /** @type {GameItemBase[]} */
     const jokersList = [];
+    /** @type {GameItemBase[]} */
     const tarotsList = [];
+    /** @type {GameItemBase[]} */
     const planetsList = [];
+    /** @type {GameItemBase[]} */
     const spectralsList = [];
+    /** @type {GameItemBase[]} */
     const vouchersList = [];
+    /** @type {GameItemBase[]} */
     const decksList = [];
+    /** @type {GameItemBase[]} */
     const boostersList = [];
 
     const centersMatch = /self\.P_CENTERS\s*=\s*\{([\s\S]*?)self\.P_CENTER_POOLS/.exec(gameLua);
@@ -276,12 +624,14 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
         const posX = posM ? parseInt(posM[1], 10) : 0;
         const posY = posM ? parseInt(posM[2], 10) : 0;
 
+        /** @type {LuaItemConfig} */
         const cfg = {};
         const cfgM = /config\s*=\s*\{(.*)\}/.exec(props);
         if (cfgM) {
             let cbody = cfgM[1];
             const extraM = /extra\s*=\s*\{([^}]*)\}/.exec(cbody);
             if (extraM) {
+                /** @type {LuaExtraConfig} */
                 const extraDict = {};
                 const kvPat = /([a-zA-Z0-9_]+)\s*=\s*([^\s,}]+)/g;
                 let kv;
@@ -300,246 +650,78 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
             }
         }
 
-        function resolveVars(cSetType, cfgObj, itemKey, isEn) {
-            const handMap = isEn ? HAND_EN : HAND_PT;
-            const suitMap = isEn ? SUIT_EN : SUIT_PT;
-            const enhMap = isEn ? ENH_EN : ENH_PT;
-            let v1 = "", v2 = "", v3 = "", v4 = "";
-            const ex = cfgObj && typeof cfgObj === "object" ? cfgObj.extra : undefined;
-            if (cSetType === "Joker") {
-                if ("mult" in cfgObj && cfgObj.mult > 0) {
-                    v1 = String(cfgObj.mult);
-                } else if ("t_mult" in cfgObj) {
-                    v1 = String(cfgObj.t_mult);
-                    v2 = handMap[cfgObj.type || "Pair"] || cfgObj.type || "Pair";
-                } else if ("t_chips" in cfgObj) {
-                    v1 = String(cfgObj.t_chips);
-                    v2 = handMap[cfgObj.type || "Pair"] || cfgObj.type || "Pair";
-                } else if ("Xmult" in cfgObj && "type" in cfgObj) {
-                    v1 = String(cfgObj.Xmult);
-                    v2 = handMap[cfgObj.type || "Pair"] || cfgObj.type || "Pair";
-                } else if (ex && typeof ex === "object") {
-                    if ("s_mult" in ex) {
-                        v1 = String(ex.s_mult);
-                        v2 = suitMap[ex.suit || "Hearts"] || "Hearts";
-                    } else if ("mult" in ex && "size" in ex) {
-                        v1 = String(ex.mult); v2 = String(ex.size);
-                    } else if ("mult" in ex && "d_remaining" in ex) {
-                        v1 = String(ex.mult); v2 = String(ex.d_remaining);
-                    } else if ("mult" in ex && "chips" in ex) {
-                        v1 = String(ex.mult); v2 = String(ex.chips);
-                    } else if ("mult" in ex && "odds" in ex) {
-                        v1 = String(ex.mult); v2 = "1"; v3 = String(ex.odds);
-                    } else if ("Xmult" in ex && "odds" in ex) {
-                        if (itemKey === "j_bloodstone") {
-                            v1 = "1"; v2 = String(ex.odds); v3 = String(ex.Xmult);
-                        } else {
-                            v1 = String(ex.Xmult); v2 = "1"; v3 = String(ex.odds);
-                        }
-                    } else if ("Xmult" in ex && "every" in ex) {
-                        v1 = String(ex.Xmult); v2 = String(ex.every + 1); v3 = String(ex.every);
-                    } else if ("Xmult" in ex) {
-                        v1 = String(ex.Xmult);
-                    } else if ("xmult" in ex) {
-                        v1 = String(ex.xmult); v2 = String(ex.discards || 23); v3 = String(ex.discards || 23); v4 = "1";
-                    } else if ("chips" in ex && "chip_mod" in ex) {
-                        if (itemKey === "j_castle") {
-                            v1 = String(ex.chip_mod); v2 = suitMap.Spades; v3 = String(ex.chips);
-                        } else {
-                            v1 = String(ex.chips); v2 = String(ex.chip_mod);
-                        }
-                    } else if ("chip_mod" in ex && "h_size" in ex) {
-                        v1 = String(ex.chip_mod); v2 = String(ex.h_size);
-                    } else if ("h_size" in ex && "h_mod" in ex) {
-                        v1 = String(ex.h_size); v2 = String(ex.h_mod);
-                    } else if ("h_size" in ex && "h_plays" in ex) {
-                        v1 = String(ex.h_size); v2 = String(Math.abs(parseInt(ex.h_plays, 10)));
-                    } else if ("dollars" in ex && "faces" in ex) {
-                        v1 = String(ex.dollars); v2 = String(ex.faces);
-                    } else if ("dollars" in ex && "odds" in ex) {
-                        v1 = String(ex.dollars); v2 = "1"; v3 = String(ex.odds);
-                    } else if ("dollars" in ex && "increase" in ex) {
-                        v1 = String(ex.dollars); v2 = String(ex.increase);
-                    } else if ("dollars" in ex && "poker_hand" in ex) {
-                        v1 = String(ex.dollars); v2 = handMap[ex.poker_hand] || "High Card";
-                    } else if ("mult" in ex && "dollars" in ex) {
-                        v1 = String(ex.mult); v2 = String(ex.dollars); v3 = "0";
-                    } else if ("hand_add" in ex) {
-                        v1 = String(ex.hand_add); v2 = String(ex.discard_sub); v3 = "0";
-                    } else if ("poker_hand" in ex) {
-                        v1 = handMap[ex.poker_hand] || "Straight Flush";
-                    }
-                } else if (ex !== undefined && ex !== null) {
-                    if (["j_8_ball", "j_space", "j_business", "j_hallucination"].includes(itemKey)) {
-                        v1 = "1"; v2 = String(ex);
-                    } else if (itemKey === "j_blackboard") {
-                        v1 = String(ex); v2 = suitMap.Spades; v3 = suitMap.Clubs;
-                    } else if (itemKey === "j_trousers") {
-                        v1 = String(ex); v2 = handMap["Two Pair"]; v3 = "0";
-                    } else if (itemKey === "j_ancient") {
-                        v1 = String(ex); v2 = suitMap.Spades;
-                    } else if (itemKey === "j_mail") {
-                        v1 = String(ex); v2 = isEn ? "Ace" : "Ás";
-                    } else if (itemKey === "j_idol") {
-                        v1 = String(ex); v2 = isEn ? "Ace" : "Ás"; v3 = suitMap.Spades;
-                    } else if (itemKey === "j_ramen") {
-                        v1 = String(cfgObj.Xmult || 2); v2 = String(ex);
-                    } else if (itemKey === "j_popcorn") {
-                        v1 = String(cfgObj.mult || 20); v2 = String(ex);
-                    } else if ([
-                        "j_constellation", "j_vampire", "j_hologram", "j_obelisk", "j_lucky_cat",
-                        "j_glass", "j_campfire", "j_throwback", "j_hit_the_road", "j_madness",
-                        "j_steel_joker", "j_caino"
-                    ].includes(itemKey)) {
-                        v1 = String(ex); v2 = String(cfgObj.Xmult || 1);
-                    } else {
-                        v1 = String(ex); v2 = "0"; v3 = "0";
-                    }
-                } else if ("h_size" in cfgObj) {
-                    v1 = String(cfgObj.d_size || cfgObj.h_size); v2 = String(cfgObj.h_size);
-                } else if ("d_size" in cfgObj) {
-                    v1 = String(cfgObj.d_size);
-                } else {
-                    v1 = "1"; v2 = "0";
-                }
-            } else if (cSetType === "Tarot" || cSetType === "Spectral") {
-                if ("max_highlighted" in cfgObj) {
-                    v1 = String(cfgObj.max_highlighted);
-                    const modC = cfgObj.mod_conv || "";
-                    if (modC in enhMap) v2 = enhMap[modC];
-                    else if ("suit_conv" in cfgObj) v2 = suitMap[cfgObj.suit_conv] || cfgObj.suit_conv;
-                    else if ("extra" in cfgObj) v2 = String(cfgObj.extra);
-                } else if ("planets" in cfgObj) {
-                    v1 = String(cfgObj.planets);
-                } else if ("tarots" in cfgObj) {
-                    v1 = String(cfgObj.tarots);
-                } else if (ex && typeof ex === "object") {
-                    v1 = String(ex.destroy || 5); v2 = String(ex.dollars || 20);
-                } else if (ex !== undefined && ex !== null) {
-                    if (itemKey === "c_wheel_of_fortune") { v1 = "1"; v2 = String(ex); }
-                    else v1 = String(ex);
-                }
-            } else if (cSetType === "Voucher") {
-                v1 = String(cfgObj.extra_disp || cfgObj.extra || 1);
-            } else if (cSetType === "Back") {
-                if (itemKey === "b_black") { v1 = "1"; v2 = "1"; }
-                else if (itemKey === "b_blue" || itemKey === "b_red") { v1 = "1"; }
-                else if (itemKey === "b_yellow") { v1 = "10"; }
-                else if (itemKey === "b_green") { v1 = "2"; v2 = "1"; }
-                else if (itemKey === "b_painted") { v1 = "2"; v2 = "-1"; }
-                else if (itemKey === "b_plasma") { v1 = "2"; }
-                else if (itemKey === "b_magic") { v1 = isEn ? "Crystal Ball" : "Bola de Cristal"; v2 = isEn ? "The Fool" : "O Tolo"; }
-                else if (itemKey === "b_nebula") { v1 = isEn ? "Telescope" : "Telescópio"; v2 = "-1"; }
-                else if (itemKey === "b_anaglyph") { v1 = isEn ? "Double Tag" : "Marca Dupla"; }
-            } else if (cSetType === "Booster") {
-                v1 = String(cfgObj.choose || 1);
-                v2 = String(cfgObj.extra || 3);
-            } else if (cSetType === "Tag") {
-                if (itemKey === "tag_orbital") { v1 = isEn ? "Poker Hand" : "Mão de Pôquer"; v2 = "3"; }
-                else if (itemKey === "tag_juggle") { v1 = "3"; }
-                else if (itemKey === "tag_investment") { v1 = "25"; }
-                else if (itemKey === "tag_economy") { v1 = "40"; }
-                else if (itemKey === "tag_skip") { v1 = "5"; v2 = "0"; }
-                else if (itemKey === "tag_top_up") { v1 = "2"; }
-                else if (itemKey === "tag_garbage" || itemKey === "tag_handy") { v1 = "1"; v2 = "0"; }
-                else { v1 = "1"; v2 = "0"; }
-            }
-            return { "1": v1, "2": v2, "3": v3, "4": v4 };
-        }
-
-        function applyVars(linesList, vmap) {
-            return (linesList || []).map(ln => {
-                let out = ln;
-                for (const [pk, pv] of Object.entries(vmap)) out = out.replaceAll(`#${pk}#`, pv);
-                return out.replace(/#\d+#/g, "1");
-            }).filter(Boolean);
-        }
-
-        function formatDesc(ptEntry, cSetType) {
-            if (!ptEntry) return [enName];
-            return applyVars(ptEntry.text, resolveVars(cSetType, cfg, key, false));
-        }
-
         if (cSet === "Joker") {
-            const ptE = ptJokers[key] || { name: stripAccents(enName), text: [stripAccents(enName)] };
             const packedIdx = (posY > 9 ? posY - 1 : posY) * 10 + posX;
             jokersList.push({
                 id: key,
                 order,
-                name: ptE.name,
-                en_name: enName,
-                desc: formatDesc(ptE, "Joker"),
+                name: enName,
+                desc: [enName],
                 rarity,
                 cost,
                 sheet: 0,
                 gx: packedIdx % 15,
                 gy: Math.floor(packedIdx / 15),
-                config: cfg
+                config: cfg,
             });
         } else if (cSet === "Tarot") {
-            const ptE = ptTarots[key] || { name: stripAccents(enName), text: [stripAccents(enName)] };
             tarotsList.push({
                 id: key,
                 order,
-                name: ptE.name,
-                desc: formatDesc(ptE, "Tarot"),
+                name: enName,
+                desc: [enName],
                 cost,
                 gx: posX,
                 gy: posY,
-                config: cfg
+                config: cfg,
             });
         } else if (cSet === "Planet") {
-            const ht = cfg.hand_type || "Pair";
-            const ptE = ptPlanets[key] || { name: stripAccents(enName), text: [] };
+            const ht = typeof cfg.hand_type === "string" ? cfg.hand_type : "Pair";
             planetsList.push({
                 id: key,
                 order,
-                name: ptE.name,
+                name: enName,
                 hand_type: ht,
-                hand_pt: HAND_PT[ht] || ht,
-                desc: [`Sobe nivel de ${HAND_PT[ht] || ht}`, "Aumenta Fichas e Multi base"],
+                desc: [`(lvl.1) Level up ${ht}`, "+1 Mult and +10 Chips"],
                 cost,
                 gx: posX,
-                gy: posY
+                gy: posY,
             });
         } else if (cSet === "Spectral") {
-            const ptE = ptSpectrals[key] || { name: stripAccents(enName), text: [stripAccents(enName)] };
             spectralsList.push({
                 id: key,
                 order,
-                name: ptE.name,
-                desc: formatDesc(ptE, "Spectral"),
+                name: enName,
+                desc: [enName],
                 cost,
                 gx: posX,
                 gy: posY,
                 hidden: key === "c_soul" || key === "c_black_hole",
-                config: cfg
+                config: cfg,
             });
         } else if (cSet === "Voucher") {
-            const ptE = ptVouchers[key] || { name: stripAccents(enName), text: [stripAccents(enName)] };
             vouchersList.push({
                 id: key,
                 order,
-                name: ptE.name,
-                desc: formatDesc(ptE, "Voucher"),
+                name: enName,
+                desc: [enName],
                 cost,
                 gx: posX,
                 gy: posY,
-                config: cfg
+                config: cfg,
             });
         } else if (cSet === "Back") {
             if (key === "b_challenge") continue;
-            const ptE = ptBacks[key] || { name: stripAccents(enName), text: [stripAccents(enName)] };
             decksList.push({
                 id: key,
                 order,
-                name: ptE.name,
-                desc: formatDesc(ptE, "Back"),
+                name: enName,
+                desc: [enName],
                 gx: posX,
                 gy: posY,
                 back_gx: posX,
                 back_gy: posY,
-                config: cfg
+                config: cfg,
             });
         } else if (cSet === "Booster") {
             if (key === "p_undiscovered") continue;
@@ -551,26 +733,30 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
                 cost,
                 gx: posX,
                 gy: posY,
-                config: cfg
+                config: cfg,
             });
         }
     }
 
-    jokersList.sort((a, b) => a.order - b.order);
-    tarotsList.sort((a, b) => a.order - b.order);
-    planetsList.sort((a, b) => a.order - b.order);
-    spectralsList.sort((a, b) => a.order - b.order);
-    vouchersList.sort((a, b) => a.order - b.order);
-    decksList.sort((a, b) => a.order - b.order);
-    boostersList.sort((a, b) => a.order - b.order);
+    const byOrder = (/** @type {GameItemBase} */ a, /** @type {GameItemBase} */ b) =>
+        (a.order ?? 999) - (b.order ?? 999);
+    jokersList.sort(byOrder);
+    tarotsList.sort(byOrder);
+    planetsList.sort(byOrder);
+    spectralsList.sort(byOrder);
+    vouchersList.sort(byOrder);
+    decksList.sort(byOrder);
+    boostersList.sort(byOrder);
 
+    /** @type {GameItemBase[]} */
     const tagsList = [];
     const tagsM = /self\.P_TAGS\s*=\s*\{([\s\S]*?)self\.P_SEALS/.exec(gameLua);
     if (tagsM) {
         for (const rawLine of tagsM[1].split(/\r?\n/)) {
             const m = /^\s*(tag_[a-z0-9_]+)\s*=\s*\{(.*)\},?$/.exec(rawLine.trim());
             if (!m || m[1] === "tag_undiscovered") continue;
-            const tkey = m[1], tprops = m[2];
+            const tkey = m[1];
+            const tprops = m[2];
             const nm = /name\s*=\s*['"]([^'"]+)['"]/.exec(tprops);
             const om = /order\s*=\s*(\d+)/.exec(tprops);
             const pm = /pos\s*=\s*\{\s*x\s*=\s*(\d+)\s*,\s*y\s*=\s*(\d+)\s*\}/.exec(tprops);
@@ -580,19 +766,21 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
                 name: nm ? nm[1] : tkey,
                 gx: pm ? parseInt(pm[1], 10) : 0,
                 gy: pm ? parseInt(pm[2], 10) : 0,
-                config: {}
+                config: {},
             });
         }
-        tagsList.sort((a, b) => a.order - b.order);
+        tagsList.sort(byOrder);
     }
 
+    /** @type {GameItemBase[]} */
     const stakesList = [];
     const stakesM = /self\.P_STAKES\s*=\s*\{([\s\S]*?)self\.P_BLINDS/.exec(gameLua);
     if (stakesM) {
         for (const rawLine of stakesM[1].split(/\r?\n/)) {
             const m = /^\s*(stake_[a-z0-9_]+)\s*=\s*\{(.*)\},?$/.exec(rawLine.trim());
             if (!m) continue;
-            const skey = m[1], sprops = m[2];
+            const skey = m[1];
+            const sprops = m[2];
             const nm = /name\s*=\s*['"]([^'"]+)['"]/.exec(sprops);
             const om = /stake_level\s*=\s*(\d+)/.exec(sprops);
             const pm = /pos\s*=\s*\{\s*x\s*=\s*(\d+)\s*,\s*y\s*=\s*(\d+)\s*\}/.exec(sprops);
@@ -602,14 +790,15 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
                 name: nm ? nm[1] : skey,
                 gx: pm ? parseInt(pm[1], 10) : 0,
                 gy: pm ? parseInt(pm[2], 10) : 0,
-                config: {}
+                config: {},
             });
         }
-        stakesList.sort((a, b) => a.level - b.level);
+        stakesList.sort((a, b) => (a.level ?? 1) - (b.level ?? 1));
     }
 
     const blindsMatch = /self\.P_BLINDS\s*=\s*\{([\s\S]*?)self\.b_undiscovered/.exec(gameLua);
     const blindsBlock = blindsMatch ? blindsMatch[1] : "";
+    /** @type {GameItemBase[]} */
     const blindsList = [];
     for (const rawLine of blindsBlock.split(/\r?\n/)) {
         const lineS = rawLine.trim();
@@ -627,18 +816,16 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
         const origRow = posM ? parseInt(posM[2], 10) : 0;
         const gx = origRow % 8;
         const gy = Math.floor(origRow / 8);
-        const ptB = ptBlinds[key] || { name: stripAccents(enName), text: [] };
-        let descLines = ptB.text.map(ln => ln.replace(/#1#/g, "Mao mais jogada"));
-        if (descLines.length === 0) {
-            if (key === "bl_small") descLines = ["Blind inicial da aposta", "Sem efeito negativo"];
-            else if (key === "bl_big") descLines = ["Blind intermediario", "Sem efeito negativo"];
-        }
+        /** @type {string[]} */
+        let descLines = [];
+        if (key === "bl_small") descLines = ["Opening Ante Blind", "No negative effect"];
+        else if (key === "bl_big") descLines = ["Middle Ante Blind", "No negative effect"];
         const sdM = /suit\s*=\s*'([^']+)'/.exec(props);
         const suitDebuff = sdM ? sdM[1] : null;
         const faceDebuff = props.includes("is_face");
         blindsList.push({
             id: key,
-            name: ptB.name,
+            name: enName,
             desc: descLines,
             dollars,
             mult,
@@ -647,101 +834,84 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
             is_boss: key !== "bl_small" && key !== "bl_big",
             showdown: props.includes("showdown = true"),
             suit_debuff: suitDebuff,
-            face_debuff: faceDebuff
+            face_debuff: faceDebuff,
         });
     }
 
+    /** @type {PokerHandItem[]} */
     const pokerHandsData = [
-        { id: "Flush Five",      name: "Flush Five",     chips: 160, mult: 16, l_chips: 50, l_mult: 3 },
-        { id: "Flush House",     name: "Flush House",    chips: 140, mult: 14, l_chips: 40, l_mult: 4 },
-        { id: "Five of a Kind",  name: "Quina",          chips: 120, mult: 12, l_chips: 35, l_mult: 3 },
-        { id: "Straight Flush",  name: "Straight Flush", chips: 100, mult: 8,  l_chips: 40, l_mult: 4 },
-        { id: "Four of a Kind",  name: "Quadra",         chips: 60,  mult: 7,  l_chips: 30, l_mult: 3 },
-        { id: "Full House",      name: "Full House",     chips: 40,  mult: 4,  l_chips: 25, l_mult: 2 },
-        { id: "Flush",           name: "Flush",          chips: 35,  mult: 4,  l_chips: 15, l_mult: 2 },
-        { id: "Straight",        name: "Sequência",      chips: 30,  mult: 4,  l_chips: 30, l_mult: 3 },
-        { id: "Three of a Kind", name: "Trinca",         chips: 30,  mult: 3,  l_chips: 20, l_mult: 2 },
-        { id: "Two Pair",        name: "Dois Pares",     chips: 20,  mult: 2,  l_chips: 20, l_mult: 1 },
-        { id: "Pair",            name: "Par",            chips: 10,  mult: 2,  l_chips: 15, l_mult: 1 },
-        { id: "High Card",       name: "Carta Alta",     chips: 5,   mult: 1,  l_chips: 10, l_mult: 1 }
+        { id: "Flush Five", name: "Flush Five", chips: 160, mult: 16, l_chips: 50, l_mult: 3 },
+        { id: "Flush House", name: "Flush House", chips: 140, mult: 14, l_chips: 40, l_mult: 4 },
+        { id: "Five of a Kind", name: "Five of a Kind", chips: 120, mult: 12, l_chips: 35, l_mult: 3 },
+        { id: "Straight Flush", name: "Straight Flush", chips: 100, mult: 8, l_chips: 40, l_mult: 4 },
+        { id: "Four of a Kind", name: "Four of a Kind", chips: 60, mult: 7, l_chips: 30, l_mult: 3 },
+        { id: "Full House", name: "Full House", chips: 40, mult: 4, l_chips: 25, l_mult: 2 },
+        { id: "Flush", name: "Flush", chips: 35, mult: 4, l_chips: 15, l_mult: 2 },
+        { id: "Straight", name: "Straight", chips: 30, mult: 4, l_chips: 30, l_mult: 3 },
+        { id: "Three of a Kind", name: "Three of a Kind", chips: 30, mult: 3, l_chips: 20, l_mult: 2 },
+        { id: "Two Pair", name: "Two Pair", chips: 20, mult: 2, l_chips: 20, l_mult: 1 },
+        { id: "Pair", name: "Pair", chips: 10, mult: 2, l_chips: 15, l_mult: 1 },
+        { id: "High Card", name: "High Card", chips: 5, mult: 1, l_chips: 10, l_mult: 1 },
     ];
 
-    const enLoc = parseLuaLocContent(enText, true);
-    const ptLocAcc = parseLuaLocContent(ptText, true);
+    const enLoc = parseLuaLocContent(enText);
     const enUnlock = parseUnlockMap(enText);
-    const ptUnlock = parseUnlockMap(ptText);
     const { names: enChNames, rules: enChRules } = parseChallengeLoc(enText);
-    const { names: ptChNames, rules: ptChRules } = parseChallengeLoc(ptText);
 
+    /** @type {Record<string, string>} */
     const unlockCondMap = {};
     for (const rawLine of centersBlock.split(/\r?\n/)) {
         const mUc = /^([jv]_[a-z0-9_]+)\s*=.*unlock_condition\s*=\s*(\{.*?\})\s*[},]/.exec(rawLine.trim());
         if (mUc) unlockCondMap[mUc[1]] = mUc[2];
     }
 
+    /** @type {Record<string, PokerHandItem>} */
     const pokerHandsById = {};
     for (const h of pokerHandsData) {
-        h.name_en = h.id;
         pokerHandsById[h.id] = h;
     }
 
+    /** @type {Record<string, { name: string, desc: string[] }>} */
     const customOverrides = {
         bl_small: {
             name: "Small Blind",
-            name_en: "Small Blind",
-            desc: ["Blind inicial da aposta", "Sem efeito negativo"],
-            desc_en: ["Opening Ante Blind", "No negative effect"]
+            desc: ["Opening Ante Blind", "No negative effect"],
         },
         bl_big: {
             name: "Big Blind",
-            name_en: "Big Blind",
-            desc: ["Blind intermediário", "Sem efeito negativo"],
-            desc_en: ["Middle Ante Blind", "No negative effect"]
+            desc: ["Middle Ante Blind", "No negative effect"],
         },
         bl_wheel: {
-            name: "A Roda",
-            name_en: "The Wheel",
-            desc: ["1 em 7 cartas são", "compradas viradas para baixo"],
-            desc_en: ["1 in 7 cards get", "drawn face down"]
+            name: "The Wheel",
+            desc: ["1 in 7 cards get", "drawn face down"],
         },
         j_arrowhead: {
-            name: "Ponta de Flecha",
-            name_en: "Arrowhead",
-            desc: ["Cartas jogadas com", "naipe de Espadas dão", "+50 Fichas quando pontuadas"],
-            desc_en: ["Played cards with", "Spade suit give", "+50 Chips when scored"]
+            name: "Arrowhead",
+            desc: ["Played cards with", "Spade suit give", "+50 Chips when scored"],
         },
         j_onyx_agate: {
-            name: "Ágata Ônix",
-            name_en: "Onyx Agate",
-            desc: ["Cartas jogadas com", "naipe de Paus dão", "+7 Multi quando pontuadas"],
-            desc_en: ["Played cards with", "Club suit give", "+7 Mult when scored"]
+            name: "Onyx Agate",
+            desc: ["Played cards with", "Club suit give", "+7 Mult when scored"],
         },
         j_glass: {
-            name: "Curinga de Vidro",
-            name_en: "Glass Joker",
-            desc: ["Este Curinga ganha X0.75 Multi", "para cada Carta de Vidro", "destruída (No momento X1 Multi)"],
-            desc_en: ["This Joker gains X0.75 Mult", "for every Glass Card", "that is destroyed"]
+            name: "Glass Joker",
+            desc: ["This Joker gains X0.75 Mult", "for every Glass Card", "that is destroyed"],
         },
         j_drivers_license: {
-            name: "Carteira de Habilitação",
-            name_en: "Driver's License",
-            desc: ["X3 Multi se você tiver", "pelo menos 16 cartas", "aprimoradas no baralho"],
-            desc_en: ["X3 Mult if you have", "at least 16 Enhanced", "cards in your full deck"]
+            name: "Driver's License",
+            desc: ["X3 Mult if you have", "at least 16 Enhanced", "cards in your full deck"],
         },
         j_diet_cola: {
-            name: "Cola Diet",
-            name_en: "Diet Cola",
-            desc: ["Venda esta carta para", "criar uma Marca Dupla", "grátis"],
-            desc_en: ["Sell this card to", "create a free", "Double Tag"]
+            name: "Diet Cola",
+            desc: ["Sell this card to", "create a free", "Double Tag"],
         },
         c_cryptid: {
-            name: "Criptídeo",
-            name_en: "Cryptid",
-            desc: ["Cria 2 cópias de", "1 carta selecionada", "na sua mão"],
-            desc_en: ["Create 2 copies of", "1 selected card", "in your hand"]
-        }
+            name: "Cryptid",
+            desc: ["Create 2 copies of", "1 selected card", "in your hand"],
+        },
     };
 
+    /** @type {Array<[string, GameItemBase[] | PokerHandItem[], string]>} */
     const sections = [
         ["POKER_HANDS", pokerHandsData, ""],
         ["DECKS", decksList, "Back"],
@@ -753,78 +923,55 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
         ["VOUCHERS", vouchersList, "Voucher"],
         ["BOOSTERS", boostersList, "Booster"],
         ["TAGS", tagsList, "Tag"],
-        ["STAKES", stakesList, "Stake"]
+        ["STAKES", stakesList, "Stake"],
     ];
 
+    /** @type {string[]} */
     const outParts = [];
     for (const [varName, arr, secType] of sections) {
-        for (const item of arr) {
-            const itemId = item.id || "";
-            const locId = item.loc_key || itemId;
-            if (varName === "POKER_HANDS") {
-                item.name_en = itemId;
-                continue;
-            }
-            if ((varName === "JOKERS" || varName === "VOUCHERS") && enUnlock[itemId]) {
-                const ucStr = unlockCondMap[itemId] || "";
-                item.unlock_en = resolveUnlockVars(enUnlock[itemId], ucStr);
-                item.unlock = resolveUnlockVars(ptUnlock[itemId] || enUnlock[itemId], ucStr);
-            }
-            if (itemId in customOverrides) {
-                const ov = customOverrides[itemId];
-                item.name = ov.name;
-                item.name_en = ov.name_en;
-                item.desc = ov.desc;
-                item.desc_en = ov.desc_en;
-                continue;
-            }
-            if (varName === "PLANETS") {
-                const ht = item.hand_type || "Pair";
-                const ph = pokerHandsById[ht] || { name: ht, name_en: ht, l_mult: 1, l_chips: 10 };
-                if (ptLocAcc[itemId] && ptLocAcc[itemId].name) item.name = ptLocAcc[itemId].name;
-                if (enLoc[itemId] && enLoc[itemId].name) item.name_en = enLoc[itemId].name;
-                item.desc = [
-                    `(nv.1) Sobe o nível de ${ph.name}`,
-                    `+${ph.l_mult} Multi e +${ph.l_chips} Fichas`
-                ];
-                item.desc_en = [
-                    `(lvl.1) Level up ${ph.name_en}`,
-                    `+${ph.l_mult} Mult and +${ph.l_chips} Chips`
-                ];
-                continue;
-            }
-            if (itemId === "b_zodiac") {
-                item.name = "Baralho do Zodíaco";
-                item.desc = ["Comece a tentativa com", "Mercador de Tarô, Mercador", "de Planetas e Excesso"];
-                item.name_en = "Zodiac Deck";
-                item.desc_en = ["Start run with", "Tarot Merchant, Planet", "Merchant, and Overstock"];
-                continue;
-            }
-            const cfgItem = item.config || {};
-            const varMapPt = resolveVars(secType, cfgItem, itemId, false);
-            const varMapEn = resolveVars(secType, cfgItem, itemId, true);
-            if (secType === "Blind") {
-                varMapPt["1"] = "Mão mais jogada";
-                varMapEn["1"] = "Most played hand";
-            }
-            if (ptLocAcc[locId]) {
-                const { name: ptNameAcc, lines: ptLinesAcc } = ptLocAcc[locId];
-                if (ptNameAcc) item.name = ptNameAcc;
-                if (ptLinesAcc && ptLinesAcc.length > 0) {
-                    item.desc = applyVars(ptLinesAcc, varMapPt);
+        if (varName !== "POKER_HANDS") {
+            const items = /** @type {GameItemBase[]} */ (arr);
+            for (const item of items) {
+                const itemId = item.id || "";
+                const locId = item.loc_key || itemId;
+                if ((varName === "JOKERS" || varName === "VOUCHERS") && enUnlock[itemId]) {
+                    const ucStr = unlockCondMap[itemId] || "";
+                    item.unlock = resolveUnlockVars(enUnlock[itemId], ucStr);
                 }
-            }
-            if (enLoc[locId]) {
-                const { name: enNameLoc, lines: enLines } = enLoc[locId];
-                item.name_en = enNameLoc;
-                if (enLines && enLines.length > 0) {
-                    item.desc_en = applyVars(enLines, varMapEn);
-                } else {
-                    item.desc_en = item.desc || [];
+                if (itemId in customOverrides) {
+                    const ov = customOverrides[itemId];
+                    item.name = ov.name;
+                    item.desc = ov.desc;
+                    continue;
                 }
-            } else {
-                item.name_en = item.name || "";
-                item.desc_en = item.desc || [];
+                if (varName === "PLANETS") {
+                    const ht = item.hand_type || "Pair";
+                    const ph = pokerHandsById[ht] || { id: ht, name: ht, chips: 10, mult: 2, l_mult: 1, l_chips: 10 };
+                    if (enLoc[itemId] && enLoc[itemId].name) {
+                        item.name = enLoc[itemId].name;
+                    }
+                    item.desc = [`(lvl.1) Level up ${ph.name}`, `+${ph.l_mult} Mult and +${ph.l_chips} Chips`];
+                    continue;
+                }
+                if (itemId === "b_zodiac") {
+                    item.name = "Zodiac Deck";
+                    item.desc = ["Start run with", "Tarot Merchant, Planet", "Merchant, and Overstock"];
+                    continue;
+                }
+                const cfgItem = item.config || {};
+                const varMap = resolveVars(secType, cfgItem, itemId);
+                if (secType === "Blind") {
+                    varMap["1"] = "Most played hand";
+                }
+                if (enLoc[locId]) {
+                    const { name: enNameLoc, lines: enLines } = enLoc[locId];
+                    if (enNameLoc) {
+                        item.name = enNameLoc;
+                    }
+                    if (enLines && enLines.length > 0) {
+                        item.desc = applyVars(enLines, varMap);
+                    }
+                }
             }
         }
         if (arr.length >= 20) {
@@ -836,42 +983,60 @@ export function generateBalatroDataJs(ptText, enText, gameLua) {
     }
 
     const challengeIds = [
-        "c_omelette_1", "c_city_1", "c_rich_1", "c_knife_1", "c_xray_1",
-        "c_mad_world_1", "c_luxury_1", "c_non_perishable_1", "c_medusa_1", "c_double_nothing_1",
-        "c_typecast_1", "c_inflation_1", "c_bram_poker_1", "c_fragile_1", "c_monolith_1",
-        "c_blast_off_1", "c_five_card_1", "c_golden_needle_1", "c_cruelty_1", "c_jokerless_1"
+        "c_omelette_1",
+        "c_city_1",
+        "c_rich_1",
+        "c_knife_1",
+        "c_xray_1",
+        "c_mad_world_1",
+        "c_luxury_1",
+        "c_non_perishable_1",
+        "c_medusa_1",
+        "c_double_nothing_1",
+        "c_typecast_1",
+        "c_inflation_1",
+        "c_bram_poker_1",
+        "c_fragile_1",
+        "c_monolith_1",
+        "c_blast_off_1",
+        "c_five_card_1",
+        "c_golden_needle_1",
+        "c_cruelty_1",
+        "c_jokerless_1",
     ];
-    const challengesOut = challengeIds.map(cid => ({
+    const challengesOut = challengeIds.map((cid) => ({
         id: cid,
-        name: ptChNames[cid] || enChNames[cid] || cid,
-        name_en: enChNames[cid] || cid
+        name: enChNames[cid] || cid,
     }));
     outParts.push(`export const CHALLENGES = ${JSON.stringify(challengesOut, null, 2)};`);
 
+    /** @type {Record<string, string[]>} */
     const challengeRulesOut = {};
-    const allRk = new Set([...Object.keys(enChRules), ...Object.keys(ptChRules)]);
-    for (const rk of Array.from(allRk).sort()) {
-        challengeRulesOut[rk] = {
-            pt: ptChRules[rk] || enChRules[rk] || [rk],
-            en: enChRules[rk] || [rk]
-        };
+    for (const rk of Object.keys(enChRules).sort()) {
+        challengeRulesOut[rk] = enChRules[rk];
     }
     outParts.push(`export const CHALLENGE_RULES = ${JSON.stringify(challengeRulesOut, null, 2)};`);
 
     const enhancementsObj = {
-        m_bonus: { id: "m_bonus", name: "Carta Bônus", name_en: "Bonus Card", gx: 1, gy: 1 },
-        m_mult:  { id: "m_mult",  name: "Carta Multi", name_en: "Mult Card",  gx: 2, gy: 1 },
-        m_wild:  { id: "m_wild",  name: "Carta Naipe Livre", name_en: "Wild Card", gx: 3, gy: 1 },
-        m_glass: { id: "m_glass", name: "Carta de Vidro", name_en: "Glass Card", gx: 5, gy: 1 },
-        m_steel: { id: "m_steel", name: "Carta de Aço", name_en: "Steel Card", gx: 6, gy: 1 },
-        m_stone: { id: "m_stone", name: "Carta de Pedra", name_en: "Stone Card", gx: 5, gy: 0 },
-        m_gold:  { id: "m_gold",  name: "Carta Dourada", name_en: "Gold Card",  gx: 6, gy: 0 },
-        m_lucky: { id: "m_lucky", name: "Carta da Sorte", name_en: "Lucky Card", gx: 4, gy: 1 }
+        m_bonus: { id: "m_bonus", name: "Bonus Card", gx: 1, gy: 1 },
+        m_mult: { id: "m_mult", name: "Mult Card", gx: 2, gy: 1 },
+        m_wild: { id: "m_wild", name: "Wild Card", gx: 3, gy: 1 },
+        m_glass: { id: "m_glass", name: "Glass Card", gx: 5, gy: 1 },
+        m_steel: { id: "m_steel", name: "Steel Card", gx: 6, gy: 1 },
+        m_stone: { id: "m_stone", name: "Stone Card", gx: 5, gy: 0 },
+        m_gold: { id: "m_gold", name: "Gold Card", gx: 6, gy: 0 },
+        m_lucky: { id: "m_lucky", name: "Lucky Card", gx: 4, gy: 1 },
     };
     outParts.push(`export const ENHANCEMENTS = ${JSON.stringify(enhancementsObj, null, 2)};`);
     return outParts.join("\n") + "\n";
 }
 
+/**
+ * Creates an offscreen canvas with exact dimensions.
+ * @param {number} w
+ * @param {number} h
+ * @returns {HTMLCanvasElement}
+ */
 function makeCanvas(w, h) {
     const c = document.createElement("canvas");
     c.width = w;
@@ -879,6 +1044,30 @@ function makeCanvas(w, h) {
     return c;
 }
 
+/**
+ * Gets a 2D rendering context or throws if unavailable.
+ * @param {HTMLCanvasElement} canvas
+ * @param {boolean} [willReadFrequently=false]
+ * @returns {CanvasRenderingContext2D}
+ */
+function getContext2d(canvas, willReadFrequently = false) {
+    const ctx = canvas.getContext("2d", willReadFrequently ? { willReadFrequently: true } : undefined);
+    if (!ctx) {
+        throw new Error("2D canvas context is unavailable in this browser.");
+    }
+    return ctx;
+}
+
+/**
+ * Applies a subtle unsharp mask and alpha thresholding to a canvas context.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} w
+ * @param {number} h
+ * @param {number} [amount=0.42]
+ * @param {number} [alphaCut=96]
+ * @param {boolean} [preserveAlpha=false]
+ * @returns {void}
+ */
 function applyUnsharpAndThresholdAlpha(ctx, w, h, amount = 0.42, alphaCut = 96, preserveAlpha = false) {
     const imgData = ctx.getImageData(0, 0, w, h);
     const src = imgData.data;
@@ -896,18 +1085,18 @@ function applyUnsharpAndThresholdAlpha(ctx, w, h, amount = 0.42, alphaCut = 96, 
         for (let x = 0; x < w; x++) {
             const idx = (y * w + x) * 4;
             const a = copy[idx + 3];
-            src[idx + 3] = hasSemi ? (a < 12 ? 0 : a) : (a >= alphaCut ? 255 : 0);
+            src[idx + 3] = hasSemi ? (a < 12 ? 0 : a) : a >= alphaCut ? 255 : 0;
             if (src[idx + 3] === 0) continue;
             if (x > 0 && x < w - 1 && y > 0 && y < h - 1) {
                 for (let c = 0; c < 3; c++) {
                     const center = copy[idx + c];
-                    const blur = (
-                        copy[((y - 1) * w + x) * 4 + c] +
-                        copy[((y + 1) * w + x) * 4 + c] +
-                        copy[(y * w + (x - 1)) * 4 + c] +
-                        copy[(y * w + (x + 1)) * 4 + c] +
-                        center * 4
-                    ) / 8;
+                    const blur =
+                        (copy[((y - 1) * w + x) * 4 + c] +
+                            copy[((y + 1) * w + x) * 4 + c] +
+                            copy[(y * w + (x - 1)) * 4 + c] +
+                            copy[(y * w + (x + 1)) * 4 + c] +
+                            center * 4) /
+                        8;
                     const diff = center - blur;
                     src[idx + c] = Math.min(255, Math.max(0, Math.round(center + diff * amount)));
                 }
@@ -917,8 +1106,17 @@ function applyUnsharpAndThresholdAlpha(ctx, w, h, amount = 0.42, alphaCut = 96, 
     ctx.putImageData(imgData, 0, 0);
 }
 
+/**
+ * Encodes an HTMLCanvasElement to PNG bytes using `canvas.toBlob`.
+ * @param {HTMLCanvasElement} canvas
+ * @returns {Promise<Uint8Array>}
+ */
 async function canvasToUint8Array(canvas) {
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    /** @type {Blob | null} */
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) {
+        throw new Error("Failed to encode canvas to PNG blob.");
+    }
     const ab = await blob.arrayBuffer();
     return new Uint8Array(ab);
 }
@@ -927,18 +1125,29 @@ const PNG_CRC_TABLE = (() => {
     const t = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
         let c = n;
-        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
         t[n] = c >>> 0;
     }
     return t;
 })();
 
+/**
+ * Computes IEEE 802.3 CRC-32 for PNG chunk payloads.
+ * @param {Uint8Array} bytes
+ * @returns {number}
+ */
 function pngCrc32(bytes) {
     let c = 0xffffffff;
     for (let i = 0; i < bytes.length; i++) c = PNG_CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
     return (c ^ 0xffffffff) >>> 0;
 }
 
+/**
+ * Builds a raw PNG chunk with length, tag, payload, and CRC-32.
+ * @param {string} tagStr
+ * @param {Uint8Array} dataBytes
+ * @returns {Uint8Array}
+ */
 function makePngChunk(tagStr, dataBytes) {
     const len = dataBytes.length;
     const out = new Uint8Array(12 + len);
@@ -950,30 +1159,35 @@ function makePngChunk(tagStr, dataBytes) {
     return out;
 }
 
+/**
+ * Quantizes a canvas to an 8-bit paletted (CLUT8) PNG with alpha transparency for PS2 GS VRAM.
+ * @param {HTMLCanvasElement} canvas
+ * @returns {Promise<Uint8Array>}
+ */
 async function canvasToPalettedPngUint8Array(canvas) {
     if (typeof CompressionStream === "undefined") {
         return canvasToUint8Array(canvas);
     }
     const w = canvas.width;
     const h = canvas.height;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const ctx = getContext2d(canvas, true);
     const rgba = ctx.getImageData(0, 0, w, h).data;
     const nPx = w * h;
 
-    // 5-bit/ch uniform color-box quantization up to 255 non-transparent slots (index 0 reserved transparent)
     const plte = new Uint8Array(256 * 3);
     const trns = new Uint8Array(256);
     const indices = new Uint8Array(nPx);
+    /** @type {Map<number, { count: number, sr: number, sg: number, sb: number, sa: number, id: number }>} */
     const buckets = new Map();
 
-    // First check exact unique colors (lossless for clean crisp pixel art when <= 255 colors)
+    /** @type {Map<number, number>} */
     const exactMap = new Map();
     let tooManyExact = false;
     for (let p = 0; p < nPx; p++) {
         const off = p * 4;
         const a = rgba[off + 3];
         if (a < 8) continue;
-        const key = (((rgba[off] << 24) | (rgba[off + 1] << 16) | (rgba[off + 2] << 8) | a) >>> 0);
+        const key = ((rgba[off] << 24) | (rgba[off + 1] << 16) | (rgba[off + 2] << 8) | a) >>> 0;
         if (!exactMap.has(key)) {
             if (exactMap.size >= 255) {
                 tooManyExact = true;
@@ -992,12 +1206,14 @@ async function canvasToPalettedPngUint8Array(canvas) {
         for (let p = 0; p < nPx; p++) {
             const off = p * 4;
             const a = rgba[off + 3];
-            if (a < 8) { indices[p] = 0; continue; }
-            const key = (((rgba[off] << 24) | (rgba[off + 1] << 16) | (rgba[off + 2] << 8) | a) >>> 0);
+            if (a < 8) {
+                indices[p] = 0;
+                continue;
+            }
+            const key = ((rgba[off] << 24) | (rgba[off + 1] << 16) | (rgba[off + 2] << 8) | a) >>> 0;
             indices[p] = exactMap.get(key) || 0;
         }
     } else {
-        // Weighted histogram binning (quantize shift 3 bits/ch -> merge most populated down to 255)
         for (let shift = 3; shift <= 5; shift++) {
             buckets.clear();
             for (let p = 0; p < nPx; p++) {
@@ -1036,10 +1252,15 @@ async function canvasToPalettedPngUint8Array(canvas) {
         for (let p = 0; p < nPx; p++) {
             const off = p * 4;
             const a = rgba[off + 3];
-            if (a < 8) { indices[p] = 0; continue; }
+            if (a < 8) {
+                indices[p] = 0;
+                continue;
+            }
             let bestCi = 1;
             let bestDist = 1e12;
-            const r = rgba[off], g = rgba[off + 1], b = rgba[off + 2];
+            const r = rgba[off];
+            const g = rgba[off + 1];
+            const b = rgba[off + 2];
             for (let ci = 1; ci <= palEntries.length; ci++) {
                 const dr = r - plte[ci * 3];
                 const dg = g - plte[ci * 3 + 1];
@@ -1063,16 +1284,16 @@ async function canvasToPalettedPngUint8Array(canvas) {
     }
     const cs = new CompressionStream("deflate");
     const writer = cs.writable.getWriter();
-    writer.write(raw);
-    writer.close();
+    await writer.write(raw);
+    await writer.close();
     const idat = new Uint8Array(await new Response(cs.readable).arrayBuffer());
 
     const ihdr = new Uint8Array(13);
     const iv = new DataView(ihdr.buffer);
     iv.setUint32(0, w, false);
     iv.setUint32(4, h, false);
-    ihdr[8] = 8; // bit depth 8
-    ihdr[9] = 3; // color type PALETTE
+    ihdr[8] = 8;
+    ihdr[9] = 3;
     const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const chunks = [
         sig,
@@ -1093,21 +1314,39 @@ async function canvasToPalettedPngUint8Array(canvas) {
     return out;
 }
 
+/**
+ * Decodes a PNG image from the JSZip archive into an ImageBitmap.
+ * @param {JSZipArchive} zip
+ * @param {string} relPath
+ * @returns {Promise<ImageBitmap>}
+ */
 async function loadZipImage(zip, relPath) {
     const entry = zip.file(relPath);
-    if (!entry) throw new Error(`Textura ausente no arquivo: ${relPath}`);
+    if (!entry) throw new Error(`Missing texture in archive: ${relPath}`);
     const u8 = await entry.async("uint8array");
-    const blob = new Blob([u8], { type: "image/png" });
+    const buffer = new ArrayBuffer(u8.byteLength);
+    new Uint8Array(buffer).set(u8);
+    const blob = new Blob([buffer], { type: "image/png" });
     return await createImageBitmap(blob);
 }
 
+/**
+ * Downscales a sprite grid tile-by-tile with unsharp masking and alpha thresholding.
+ * @param {ImageBitmap} srcBmp
+ * @param {number} cols
+ * @param {number} rows
+ * @param {number} tw
+ * @param {number} th
+ * @param {boolean} [preserveAlpha=false]
+ * @returns {HTMLCanvasElement}
+ */
 function drawSharpenedGrid(srcBmp, cols, rows, tw, th, preserveAlpha = false) {
     const outCanvas = makeCanvas(cols * tw, rows * th);
-    const outCtx = outCanvas.getContext("2d");
+    const outCtx = getContext2d(outCanvas);
     const srcTw = Math.floor(srcBmp.width / cols);
     const srcTh = Math.floor(srcBmp.height / rows);
     const tileCanvas = makeCanvas(tw, th);
-    const tileCtx = tileCanvas.getContext("2d", { willReadFrequently: true });
+    const tileCtx = getContext2d(tileCanvas, true);
     tileCtx.imageSmoothingEnabled = true;
     tileCtx.imageSmoothingQuality = "high";
 
@@ -1122,11 +1361,26 @@ function drawSharpenedGrid(srcBmp, cols, rows, tw, th, preserveAlpha = false) {
     return outCanvas;
 }
 
+/**
+ * Renders one quadrant of the pre-baked PS2 swirl background atlas.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} qx
+ * @param {number} qy
+ * @param {number} size
+ * @param {readonly [number, number, number]} c1
+ * @param {readonly [number, number, number]} c2
+ * @param {readonly [number, number, number]} c3
+ * @param {number} contrast
+ * @param {number} spinAmount
+ * @param {number} timeVal
+ * @param {number} spinTimeVal
+ * @returns {void}
+ */
 function renderBalatroShaderQuadrantToData(ctx, qx, qy, size, c1, c2, c3, contrast, spinAmount, timeVal, spinTimeVal) {
     const imgData = ctx.createImageData(size, size);
     const data = imgData.data;
     const diag = Math.hypot(size, size);
-    const speed0 = (spinTimeVal * 0.5 * 0.2) + 302.2;
+    const speed0 = spinTimeVal * 0.5 * 0.2 + 302.2;
     const spd = timeVal * 2.0;
     const contrastMod = 0.25 * contrast + 0.5 * spinAmount + 1.2;
     const baseW = 0.3 / contrast;
@@ -1157,21 +1411,41 @@ function renderBalatroShaderQuadrantToData(ctx, qx, qy, size, c1, c2, c3, contra
             const c2p = Math.max(0.0, 1.0 - contrastMod * Math.abs(paintRes));
             const c3p = 1.0 - Math.min(1.0, c1p + c2p);
             const idx = (y * size + x) * 4;
-            data[idx]     = Math.min(255, Math.max(0, Math.round(baseW * c1[0] + remW * (c1[0] * c1p + c2[0] * c2p + c3[0] * c3p))));
-            data[idx + 1] = Math.min(255, Math.max(0, Math.round(baseW * c1[1] + remW * (c1[1] * c1p + c2[1] * c2p + c3[1] * c3p))));
-            data[idx + 2] = Math.min(255, Math.max(0, Math.round(baseW * c1[2] + remW * (c1[2] * c1p + c2[2] * c2p + c3[2] * c3p))));
+            data[idx] = Math.min(
+                255,
+                Math.max(0, Math.round(baseW * c1[0] + remW * (c1[0] * c1p + c2[0] * c2p + c3[0] * c3p)))
+            );
+            data[idx + 1] = Math.min(
+                255,
+                Math.max(0, Math.round(baseW * c1[1] + remW * (c1[1] * c1p + c2[1] * c2p + c3[1] * c3p)))
+            );
+            data[idx + 2] = Math.min(
+                255,
+                Math.max(0, Math.round(baseW * c1[2] + remW * (c1[2] * c1p + c2[2] * c2p + c3[2] * c3p)))
+            );
             data[idx + 3] = 255;
         }
     }
     ctx.putImageData(imgData, qx, qy);
 }
 
+/**
+ * Generates all PS2-sized paletted texture atlases in the browser.
+ * @param {JSZipArchive} zip
+ * @param {(name: string, canvas: HTMLCanvasElement) => void} [onPreview]
+ * @returns {Promise<PipelineFileEntry[]>}
+ */
 export async function buildAllTexturesInBrowser(zip, onPreview) {
-    const TILE_W = 36, TILE_H = 48;
-    const JOKER_W = 34, JOKER_H = 50;
-    const SHOP_W = 38, SHOP_H = 52;
-    const TAROT_W = 32, TAROT_H = 42;
-    const DECK_W = 50, DECK_H = 68;
+    const TILE_W = 36;
+    const TILE_H = 48;
+    const JOKER_W = 34;
+    const JOKER_H = 50;
+    const SHOP_W = 38;
+    const SHOP_H = 52;
+    const TAROT_W = 32;
+    const TAROT_H = 42;
+    const DECK_W = 50;
+    const DECK_H = 68;
     const BLIND_W = 44;
 
     const enhSrc = await loadZipImage(zip, "resources/textures/1x/Enhancers.png");
@@ -1181,16 +1455,27 @@ export async function buildAllTexturesInBrowser(zip, onPreview) {
         : deckSrc;
 
     const workTile = makeCanvas(71, 95);
-    const workCtx = workTile.getContext("2d", { willReadFrequently: true });
+    const workCtx = getContext2d(workTile, true);
     const cardCanvas = makeCanvas(DECK_W, DECK_H);
-    const cardCtx = cardCanvas.getContext("2d", { willReadFrequently: true });
+    const cardCtx = getContext2d(cardCanvas, true);
 
+    /**
+     * Builds a pair of deck texture sheets (`deck_0` + `deck_1`).
+     * @param {ImageBitmap} srcBmp
+     * @returns {[HTMLCanvasElement, HTMLCanvasElement]}
+     */
     function buildDeckPair(srcBmp) {
         const d0Canvas = makeCanvas(7 * DECK_W, 4 * DECK_H);
-        const d0Ctx = d0Canvas.getContext("2d");
+        const d0Ctx = getContext2d(d0Canvas);
         const d1Canvas = makeCanvas(7 * DECK_W, 4 * DECK_H);
-        const d1Ctx = d1Canvas.getContext("2d");
+        const d1Ctx = getContext2d(d1Canvas);
 
+        /**
+         * Renders one crisp playing card tile.
+         * @param {number} col
+         * @param {number} row
+         * @returns {HTMLCanvasElement}
+         */
         function buildCrispCard(col, row) {
             workCtx.clearRect(0, 0, 71, 95);
             workCtx.drawImage(srcBmp, col * 71, row * 95, 71, 95, 0, 0, 71, 95);
@@ -1218,7 +1503,12 @@ export async function buildAllTexturesInBrowser(zip, onPreview) {
             }
         }
 
-        const backCoords = [[0, 0], [0, 2], [2, 2], [5, 0]];
+        const backCoords = [
+            [0, 0],
+            [0, 2],
+            [2, 2],
+            [5, 0],
+        ];
         for (let rIdx = 0; rIdx < backCoords.length; rIdx++) {
             const [bx, by] = backCoords[rIdx];
             cardCtx.clearRect(0, 0, DECK_W, DECK_H);
@@ -1237,21 +1527,46 @@ export async function buildAllTexturesInBrowser(zip, onPreview) {
     if (onPreview) onPreview("deck_0.png", deck0Canvas);
 
     const enhancersCanvas = drawSharpenedGrid(enhSrc, 7, 5, TILE_W, TILE_H, true);
-    const tarotsCanvas = drawSharpenedGrid(await loadZipImage(zip, "resources/textures/1x/Tarots.png"), 10, 6, TAROT_W, TAROT_H);
+    const tarotsCanvas = drawSharpenedGrid(
+        await loadZipImage(zip, "resources/textures/1x/Tarots.png"),
+        10,
+        6,
+        TAROT_W,
+        TAROT_H
+    );
     const soulTile = makeCanvas(TAROT_W, TAROT_H);
-    const soulTileCtx = soulTile.getContext("2d", { willReadFrequently: true });
+    const soulTileCtx = getContext2d(soulTile, true);
     soulTileCtx.imageSmoothingEnabled = true;
     soulTileCtx.imageSmoothingQuality = "high";
     soulTileCtx.drawImage(enhSrc, 0, 95, 71, 95, 0, 0, TAROT_W, TAROT_H);
     applyUnsharpAndThresholdAlpha(soulTileCtx, TAROT_W, TAROT_H, 0.45, 96);
-    tarotsCanvas.getContext("2d").drawImage(soulTile, 9 * TAROT_W, 5 * TAROT_H);
-    const vouchersCanvas = drawSharpenedGrid(await loadZipImage(zip, "resources/textures/1x/Vouchers.png"), 9, 4, SHOP_W, SHOP_H);
-    const boostersCanvas = drawSharpenedGrid(await loadZipImage(zip, "resources/textures/1x/boosters.png"), 4, 9, SHOP_W, SHOP_H);
+    getContext2d(tarotsCanvas).drawImage(soulTile, 9 * TAROT_W, 5 * TAROT_H);
+    const vouchersCanvas = drawSharpenedGrid(
+        await loadZipImage(zip, "resources/textures/1x/Vouchers.png"),
+        9,
+        4,
+        SHOP_W,
+        SHOP_H
+    );
+    const boostersCanvas = drawSharpenedGrid(
+        await loadZipImage(zip, "resources/textures/1x/boosters.png"),
+        4,
+        9,
+        SHOP_W,
+        SHOP_H
+    );
     const tagsCanvas = drawSharpenedGrid(await loadZipImage(zip, "resources/textures/1x/tags.png"), 6, 5, 34, 34);
-    const stickersCanvas = drawSharpenedGrid(await loadZipImage(zip, "resources/textures/1x/stickers.png"), 5, 3, JOKER_W, JOKER_H);
+    const stickersCanvas = drawSharpenedGrid(
+        await loadZipImage(zip, "resources/textures/1x/stickers.png"),
+        5,
+        3,
+        JOKER_W,
+        JOKER_H
+    );
     const chipsCanvas = drawSharpenedGrid(await loadZipImage(zip, "resources/textures/1x/chips.png"), 5, 2, 32, 32);
 
     const jokersSrc = await loadZipImage(zip, "resources/textures/1x/Jokers.png");
+    /** @type {Record<string, [number, number]>} */
     const soulOverlays = {
         "0,0": [0, 9],
         "4,12": [2, 9],
@@ -1259,12 +1574,12 @@ export async function buildAllTexturesInBrowser(zip, onPreview) {
         "4,8": [4, 9],
         "5,8": [5, 9],
         "6,8": [6, 9],
-        "7,8": [7, 9]
+        "7,8": [7, 9],
     };
     const jokersCanvas = makeCanvas(15 * JOKER_W, 10 * JOKER_H);
-    const jokersCtx = jokersCanvas.getContext("2d");
+    const jokersCtx = getContext2d(jokersCanvas);
     const jTile = makeCanvas(JOKER_W, JOKER_H);
-    const jTileCtx = jTile.getContext("2d", { willReadFrequently: true });
+    const jTileCtx = getContext2d(jTile, true);
     jTileCtx.imageSmoothingEnabled = true;
     jTileCtx.imageSmoothingQuality = "high";
 
@@ -1288,16 +1603,16 @@ export async function buildAllTexturesInBrowser(zip, onPreview) {
 
     const logoSrc = await loadZipImage(zip, "resources/textures/1x/balatro.png");
     const logoCanvas = makeCanvas(260, 168);
-    const logoCtx = logoCanvas.getContext("2d");
+    const logoCtx = getContext2d(logoCanvas);
     logoCtx.imageSmoothingEnabled = true;
     logoCtx.imageSmoothingQuality = "high";
     logoCtx.drawImage(logoSrc, 0, 0, 260, 168);
 
     const blindsSrc2x = await loadZipImage(zip, "resources/textures/2x/BlindChips.png");
     const blindsCanvas = makeCanvas(8 * BLIND_W, 4 * BLIND_W);
-    const blindsCtx = blindsCanvas.getContext("2d");
+    const blindsCtx = getContext2d(blindsCanvas);
     const bTile = makeCanvas(BLIND_W, BLIND_W);
-    const bTileCtx = bTile.getContext("2d", { willReadFrequently: true });
+    const bTileCtx = getContext2d(bTile, true);
     bTileCtx.imageSmoothingEnabled = true;
     bTileCtx.imageSmoothingQuality = "high";
 
@@ -1316,32 +1631,87 @@ export async function buildAllTexturesInBrowser(zip, onPreview) {
     if (onPreview) onPreview("blinds.png", blindsCanvas);
 
     const bgCanvas = makeCanvas(256, 256);
-    const bgCtx = bgCanvas.getContext("2d");
-    renderBalatroShaderQuadrantToData(bgCtx, 0, 0, 128, [254, 95, 85], [0, 157, 255], [22, 30, 38], 2.1, 0.55, 14.2, 18.5);
-    renderBalatroShaderQuadrantToData(bgCtx, 128, 0, 128, [66, 146, 110], [38, 92, 68], [19, 48, 36], 1.95, 0.35, 21.6, 11.0);
-    renderBalatroShaderQuadrantToData(bgCtx, 0, 128, 128, [175, 50, 64], [82, 28, 58], [26, 12, 24], 2.1, 0.62, 31.4, 24.0);
-    renderBalatroShaderQuadrantToData(bgCtx, 128, 128, 128, [54, 118, 98], [30, 68, 60], [16, 36, 34], 1.95, 0.35, 9.8, 15.0);
+    const bgCtx = getContext2d(bgCanvas);
+    renderBalatroShaderQuadrantToData(
+        bgCtx,
+        0,
+        0,
+        128,
+        [254, 95, 85],
+        [0, 157, 255],
+        [22, 30, 38],
+        2.1,
+        0.55,
+        14.2,
+        18.5
+    );
+    renderBalatroShaderQuadrantToData(
+        bgCtx,
+        128,
+        0,
+        128,
+        [66, 146, 110],
+        [38, 92, 68],
+        [19, 48, 36],
+        1.95,
+        0.35,
+        21.6,
+        11.0
+    );
+    renderBalatroShaderQuadrantToData(
+        bgCtx,
+        0,
+        128,
+        128,
+        [175, 50, 64],
+        [82, 28, 58],
+        [26, 12, 24],
+        2.1,
+        0.62,
+        31.4,
+        24.0
+    );
+    renderBalatroShaderQuadrantToData(
+        bgCtx,
+        128,
+        128,
+        128,
+        [54, 118, 98],
+        [30, 68, 60],
+        [16, 36, 34],
+        1.95,
+        0.35,
+        9.8,
+        15.0
+    );
     if (onPreview) onPreview("bg_swirl.png", bgCanvas);
 
     return [
-        { path: "textures/deck_0.png",    data: await canvasToPalettedPngUint8Array(deck0Canvas) },
-        { path: "textures/deck_1.png",    data: await canvasToPalettedPngUint8Array(deck1Canvas) },
+        { path: "textures/deck_0.png", data: await canvasToPalettedPngUint8Array(deck0Canvas) },
+        { path: "textures/deck_1.png", data: await canvasToPalettedPngUint8Array(deck1Canvas) },
         { path: "textures/deck_hc_0.png", data: await canvasToPalettedPngUint8Array(deckHc0Canvas) },
         { path: "textures/deck_hc_1.png", data: await canvasToPalettedPngUint8Array(deckHc1Canvas) },
         { path: "textures/enhancers.png", data: await canvasToPalettedPngUint8Array(enhancersCanvas) },
-        { path: "textures/tarots.png",    data: await canvasToPalettedPngUint8Array(tarotsCanvas) },
-        { path: "textures/vouchers.png",  data: await canvasToPalettedPngUint8Array(vouchersCanvas) },
-        { path: "textures/boosters.png",  data: await canvasToPalettedPngUint8Array(boostersCanvas) },
-        { path: "textures/tags.png",      data: await canvasToPalettedPngUint8Array(tagsCanvas) },
-        { path: "textures/stickers.png",  data: await canvasToPalettedPngUint8Array(stickersCanvas) },
-        { path: "textures/chips.png",     data: await canvasToPalettedPngUint8Array(chipsCanvas) },
-        { path: "textures/jokers.png",    data: await canvasToPalettedPngUint8Array(jokersCanvas) },
-        { path: "textures/logo.png",      data: await canvasToPalettedPngUint8Array(logoCanvas) },
-        { path: "textures/blinds.png",    data: await canvasToPalettedPngUint8Array(blindsCanvas) },
-        { path: "textures/bg_swirl.png",  data: await canvasToPalettedPngUint8Array(bgCanvas) }
+        { path: "textures/tarots.png", data: await canvasToPalettedPngUint8Array(tarotsCanvas) },
+        { path: "textures/vouchers.png", data: await canvasToPalettedPngUint8Array(vouchersCanvas) },
+        { path: "textures/boosters.png", data: await canvasToPalettedPngUint8Array(boostersCanvas) },
+        { path: "textures/tags.png", data: await canvasToPalettedPngUint8Array(tagsCanvas) },
+        { path: "textures/stickers.png", data: await canvasToPalettedPngUint8Array(stickersCanvas) },
+        { path: "textures/chips.png", data: await canvasToPalettedPngUint8Array(chipsCanvas) },
+        { path: "textures/jokers.png", data: await canvasToPalettedPngUint8Array(jokersCanvas) },
+        { path: "textures/logo.png", data: await canvasToPalettedPngUint8Array(logoCanvas) },
+        { path: "textures/blinds.png", data: await canvasToPalettedPngUint8Array(blindsCanvas) },
+        { path: "textures/bg_swirl.png", data: await canvasToPalettedPngUint8Array(bgCanvas) },
     ];
 }
 
+/**
+ * Encodes 16-bit signed mono PCM samples into PS2 SPU2 ADPCM `.adp` format.
+ * @param {Int32Array} pcmInt32
+ * @param {number} sr
+ * @param {boolean} [loop=false]
+ * @returns {Uint8Array}
+ */
 export function encodePcmToAdpBytes(pcmInt32, sr, loop = false) {
     const blockGroup = 28 * 4;
     const rem = pcmInt32.length % blockGroup;
@@ -1377,7 +1747,7 @@ export function encodePcmToAdpBytes(pcmInt32, sr, loop = false) {
         }
         let shift = 12;
         for (let s = 12; s >= 0; s--) {
-            if ((maxAbs >> (12 - s)) <= 7) {
+            if (maxAbs >> (12 - s) <= 7) {
                 shift = s;
                 break;
             }
@@ -1409,8 +1779,19 @@ export function encodePcmToAdpBytes(pcmInt32, sr, loop = false) {
     return out;
 }
 
+/**
+ * Decodes an Ogg Vorbis buffer via WebAudio and encodes it into SPU2 ADPCM `.adp` bytes.
+ * @param {AudioContext} audioCtx
+ * @param {Uint8Array} oggUint8
+ * @param {number} targetSr
+ * @param {number | null} maxSec
+ * @param {boolean} loop
+ * @param {number} volume
+ * @returns {Promise<Uint8Array>}
+ */
 async function decodeAndEncodeOgg(audioCtx, oggUint8, targetSr, maxSec, loop, volume) {
-    const copyBuf = oggUint8.buffer.slice(oggUint8.byteOffset, oggUint8.byteOffset + oggUint8.byteLength);
+    const copyBuf = new ArrayBuffer(oggUint8.byteLength);
+    new Uint8Array(copyBuf).set(oggUint8);
     const decoded = await audioCtx.decodeAudioData(copyBuf);
     const dur = maxSec ? Math.min(decoded.duration, maxSec) : decoded.duration;
     const frameCount = Math.max(28 * 4, Math.floor(dur * targetSr));
@@ -1429,7 +1810,7 @@ async function decodeAndEncodeOgg(audioCtx, oggUint8, targetSr, maxSec, loop, vo
         const fadeLen = Math.min(Math.floor(targetSr / 4), Math.floor(pcm.length / 8));
         for (let i = 0; i < fadeLen; i++) {
             const fIn = i / fadeLen;
-            const fOut = 1.0 - (i / fadeLen);
+            const fOut = 1.0 - i / fadeLen;
             pcm[i] = Math.round(pcm[i] * fIn);
             pcm[pcm.length - fadeLen + i] = Math.round(pcm[pcm.length - fadeLen + i] * fOut);
         }
@@ -1437,17 +1818,51 @@ async function decodeAndEncodeOgg(audioCtx, oggUint8, targetSr, maxSec, loop, vo
     return encodePcmToAdpBytes(pcm, targetSr, loop);
 }
 
+/**
+ * Converts all required SFX and music tracks from `Balatro.exe` into PS2 SPU2 `.adp` files.
+ * @param {JSZipArchive} zip
+ * @param {(ratio: number, sfxName: string) => void} [onSubProgress]
+ * @returns {Promise<PipelineFileEntry[]>}
+ */
 export async function buildAllSoundsInBrowser(zip, onSubProgress) {
     const sfxList = [
-        "button", "cancel", "card1", "card3", "cardSlide1", "cardFan2",
-        "chips1", "chips2", "coin1", "coin3", "crumple1", "foil1",
-        "generic1", "glass1", "highlight1", "highlight2", "holo1",
-        "multhit1", "multhit2", "negative", "other1", "paper1",
-        "polychrome1", "slice1", "tarot1", "tarot2", "timpani",
-        "whoosh", "whoosh1", "win"
+        "button",
+        "cancel",
+        "card1",
+        "card3",
+        "cardSlide1",
+        "cardFan2",
+        "chips1",
+        "chips2",
+        "coin1",
+        "crumple1",
+        "foil1",
+        "generic1",
+        "glass1",
+        "highlight1",
+        "highlight2",
+        "holo1",
+        "multhit1",
+        "multhit2",
+        "negative",
+        "other1",
+        "paper1",
+        "polychrome1",
+        "slice1",
+        "tarot1",
+        "timpani",
+        "whoosh",
+        "win",
     ];
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const winAny = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (window));
+    const AudioCtx = /** @type {typeof AudioContext | undefined} */ (
+        window.AudioContext || winAny["webkitAudioContext"]
+    );
+    if (!AudioCtx) {
+        throw new Error("Web Audio API is not available in this browser.");
+    }
     const audioCtx = new AudioCtx();
+    /** @type {PipelineFileEntry[]} */
     const outFiles = [];
     const total = sfxList.length + 3;
     let done = 0;
@@ -1464,25 +1879,29 @@ export async function buildAllSoundsInBrowser(zip, onSubProgress) {
             if (onSubProgress) onSubProgress(done / total, `${sfx}.adp`);
         }
 
-        const m1 = await zip.file("resources/sounds/music1.ogg").async("uint8array");
+        const m1Entry = zip.file("resources/sounds/music1.ogg");
+        if (!m1Entry) throw new Error("Missing audio asset in archive: resources/sounds/music1.ogg");
+        const m1 = await m1Entry.async("uint8array");
         outFiles.push({
             path: "sounds/music1.adp",
-            data: await decodeAndEncodeOgg(audioCtx, m1, 12000, 64, true, 0.48)
+            data: await decodeAndEncodeOgg(audioCtx, m1, 12000, 64, true, 0.48),
         });
         done++;
         if (onSubProgress) onSubProgress(done / total, "music1.adp");
 
-        const m4 = await zip.file("resources/sounds/music4.ogg").async("uint8array");
+        const m4Entry = zip.file("resources/sounds/music4.ogg");
+        if (!m4Entry) throw new Error("Missing audio asset in archive: resources/sounds/music4.ogg");
+        const m4 = await m4Entry.async("uint8array");
         outFiles.push({
             path: "sounds/music4.adp",
-            data: await decodeAndEncodeOgg(audioCtx, m4, 12000, 52, true, 0.48)
+            data: await decodeAndEncodeOgg(audioCtx, m4, 12000, 52, true, 0.48),
         });
         done++;
         if (onSubProgress) onSubProgress(done / total, "music4.adp");
 
         outFiles.push({
             path: "sounds/silence.adp",
-            data: encodePcmToAdpBytes(new Int32Array(28 * 4), 12000, false)
+            data: encodePcmToAdpBytes(new Int32Array(28 * 4), 12000, false),
         });
         done++;
         if (onSubProgress) onSubProgress(1.0, "silence.adp");
@@ -1492,55 +1911,79 @@ export async function buildAllSoundsInBrowser(zip, onSubProgress) {
     return outFiles;
 }
 
+/**
+ * Parses the boot ELF filename from `SYSTEM.CNF` (`BOOT2 = cdrom0:\...;1`).
+ * @param {Uint8Array} cnfBytes
+ * @returns {string}
+ */
+function parseBootElfName(cnfBytes) {
+    const cnfText = new TextDecoder("utf-8").decode(cnfBytes);
+    const match = /BOOT2\s*=\s*cdrom0:\\([^;\r\n]+)/i.exec(cnfText);
+    return match ? match[1].trim().toUpperCase() : "BLTR_001.00";
+}
+
+/**
+ * Fetches a binary runtime asset from the served repository root.
+ * @param {string} relUrl
+ * @returns {Promise<Uint8Array>}
+ */
 async function fetchRepoBinary(relUrl) {
     const res = await fetch(relUrl);
-    if (!res.ok) throw new Error(`Falha ao carregar recurso do repositório: ${relUrl}`);
+    if (!res.ok) throw new Error(`Failed to load repository asset: ${relUrl}`);
     return new Uint8Array(await res.arrayBuffer());
 }
 
+/**
+ * Runs the full client-side PS2 ISO creation pipeline from a selected `Balatro.exe` / `.love` / `.zip`.
+ * @param {Blob} fileBlob
+ * @param {BrowserIsoCallbacks} callbacks
+ * @returns {Promise<Uint8Array>}
+ */
 export async function runBrowserIsoPipeline(fileBlob, callbacks) {
     const { onStage, onPreview } = callbacks;
 
-    onStage(1, 0.08, "Lendo arquivo Balatro.exe e localizando pacote LÖVE...");
+    onStage(1, 0.08, "Reading Balatro.exe and locating embedded LOVE archive...");
     const rawAb = await fileBlob.arrayBuffer();
     const zipSlice = extractZipPayload(rawAb);
-    const zip = await window.JSZip.loadAsync(zipSlice);
+    const zip = await JSZip.loadAsync(zipSlice);
 
-    if (!zip.file("game.lua") || !zip.file("resources/textures/1x/Jokers.png")) {
-        throw new Error("O arquivo selecionado não parece ser uma cópia válida de Balatro.exe.");
+    const gameEntry = zip.file("game.lua");
+    const jokersEntry = zip.file("resources/textures/1x/Jokers.png");
+    const fontEntry = zip.file("resources/fonts/m6x11plus.ttf");
+    const enEntry = zip.file("localization/en-us.lua");
+    if (!gameEntry || !jokersEntry || !fontEntry || !enEntry) {
+        throw new Error("The selected file does not appear to be a valid copy of Balatro.exe.");
     }
 
-    onStage(1, 0.16, "Baixando runtime PlayStation 2 (AthenaEnv MIPS R5900)...");
+    onStage(1, 0.16, "Loading PlayStation 2 runtime (AthenaEnv MIPS R5900)...");
     const [elfBytes, iniBytes, cnfBytes, padsBytes, mainJsBytes, fontBytes] = await Promise.all([
         fetchRepoBinary("./runtime/athena.elf"),
         fetchRepoBinary("./runtime/athena.ini"),
         fetchRepoBinary("./runtime/SYSTEM.CNF"),
         fetchRepoBinary("./runtime/pads_sheet.png"),
         fetchRepoBinary("./src/main.js"),
-        zip.file("resources/fonts/m6x11plus.ttf").async("uint8array")
+        fontEntry.async("uint8array"),
     ]);
 
-    onStage(2, 0.26, "Extraindo game.lua e tabelas de tradução (PT-BR / EN-US)...");
-    const [ptText, enText, gameLua] = await Promise.all([
-        zip.file("localization/pt_BR.lua").async("string"),
-        zip.file("localization/en-us.lua").async("string"),
-        zip.file("game.lua").async("string")
-    ]);
-    const dataJsStr = generateBalatroDataJs(ptText, enText, gameLua);
+    const bootElfName = parseBootElfName(cnfBytes);
+
+    onStage(2, 0.26, "Extracting game.lua and English localization tables...");
+    const [enText, gameLua] = await Promise.all([enEntry.async("string"), gameEntry.async("string")]);
+    const dataJsStr = generateBalatroDataJs(enText, gameLua);
     const dataJsBytes = new TextEncoder().encode(dataJsStr);
 
-    onStage(3, 0.42, "Otimizando atlas de cartas para VRAM da GS (512x512) e sintetizando shader...");
+    onStage(3, 0.42, "Optimizing card atlases for GS VRAM (512x512) and synthesizing shader...");
     const texEntries = await buildAllTexturesInBrowser(zip, onPreview);
 
-    onStage(4, 0.58, "Convertendo efeitos sonoros e trilha para SPU2 Hardware ADPCM (.adp)...");
+    onStage(4, 0.58, "Converting sound effects and music to SPU2 Hardware ADPCM (.adp)...");
     const sndEntries = await buildAllSoundsInBrowser(zip, (ratio, sfxName) => {
-        onStage(4, 0.58 + ratio * 0.30, `Codificando áudio SPU2 ADPCM: ${sfxName}`);
+        onStage(4, 0.58 + ratio * 0.3, `Encoding SPU2 ADPCM audio: ${sfxName}`);
     });
 
-    onStage(5, 0.92, "Masterizando imagem de disco PlayStation 2 (ISO-9660 + Joliet + RockRidge)...");
+    onStage(5, 0.92, "Mastering PlayStation 2 disc image (ISO-9660 + Joliet + RockRidge)...");
+    /** @type {PipelineFileEntry[]} */
     const allFiles = [
-        { path: "BALATRO.ELF", data: elfBytes },
-        { path: "athena.elf", data: elfBytes },
+        { path: bootElfName, data: elfBytes },
         { path: "athena.ini", data: iniBytes },
         { path: "SYSTEM.CNF", data: cnfBytes },
         { path: "main.js", data: mainJsBytes },
@@ -1548,10 +1991,10 @@ export async function runBrowserIsoPipeline(fileBlob, callbacks) {
         { path: "fonts/m6x11plus.ttf", data: fontBytes },
         { path: "textures/pads_sheet.png", data: padsBytes },
         ...texEntries,
-        ...sndEntries
+        ...sndEntries,
     ];
 
     const isoUint8 = buildPs2IsoImage(allFiles);
-    onStage(5, 1.0, `ISO gerada com sucesso (${Math.round(isoUint8.byteLength / 1024)} KB)!`);
+    onStage(5, 1.0, `ISO built successfully (${Math.round(isoUint8.byteLength / 1024)} KB)!`);
     return isoUint8;
 }

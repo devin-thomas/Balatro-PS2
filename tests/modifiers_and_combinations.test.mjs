@@ -5,7 +5,6 @@ import { BalatroRun } from "../src/engine/run.js";
 import { makeCard, createHandsTable } from "../src/engine/cards.js";
 import { evaluatePlay } from "../src/engine/scoring.js";
 import { createJokerInstance, jokerSellCost } from "../src/engine/jokers.js";
-import { createConsumableInstance, applyVoucherEffect } from "../src/engine/shop.js";
 import { RngState } from "../src/engine/rng.js";
 
 test("all 8 enhancements, 4 editions, and 4 seals evaluate accurately", () => {
@@ -25,7 +24,14 @@ test("all 8 enhancements, 4 editions, and 4 seals evaluate accurately", () => {
     const heldGold = makeCard(8, "Clubs", 16, { enhancement: "m_gold" });
 
     const dollarsRef = { value: 10 };
-    const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+    const out = {
+        events: [],
+        dollarBuffer: 0,
+        jokerBuffer: 0,
+        consumableBuffer: 0,
+        sortIdsUsed: 0,
+        playingCardsDelta: 0,
+    };
     const res = evaluatePlay({
         play: [stone, bonus, multC, glassFoil, wildHolo],
         held: [heldSteel, heldGold],
@@ -40,13 +46,39 @@ test("all 8 enhancements, 4 editions, and 4 seals evaluate accurately", () => {
         balance: false,
         chipsDollarCap: false,
         env: {
-            ante: 1, probNormal: 0, deckLen: 40, discardsLeft: 3, discardsUsedRound: 0,
-            handsLeft: 3, handsPlayedRound: 0, handsPlayedTotal: 0, dollars: 10, skips: 0,
-            consumablesLen: 0, consumableSlots: 2, jokerSlots: 5, tarotsUsed: 0, planetsUsed: 0,
-            mailCardId: 2, idolRank: 14, idolSuit: "Spades", ancientSuit: "Hearts", castleSuit: "Spades",
-            discountPercent: 0, observatory: false, consumableKeys: [], playingCardsLen: 52,
-            startingDeckSize: 52, steelTally: 1, stoneTally: 1, driverTally: 7, nineTally: 4,
-            blindIsBoss: false, blindChips: 0, gameChips: 0, sortIdBase: 100,
+            ante: 1,
+            probNormal: 0,
+            deckLen: 40,
+            discardsLeft: 3,
+            discardsUsedRound: 0,
+            handsLeft: 3,
+            handsPlayedRound: 0,
+            handsPlayedTotal: 0,
+            dollars: 10,
+            skips: 0,
+            consumablesLen: 0,
+            consumableSlots: 2,
+            jokerSlots: 5,
+            tarotsUsed: 0,
+            planetsUsed: 0,
+            mailCardId: 2,
+            idolRank: 14,
+            idolSuit: "Spades",
+            ancientSuit: "Hearts",
+            castleSuit: "Spades",
+            discountPercent: 0,
+            observatory: false,
+            consumableKeys: [],
+            playingCardsLen: 52,
+            startingDeckSize: 52,
+            steelTally: 1,
+            stoneTally: 1,
+            driverTally: 7,
+            nineTally: 4,
+            blindIsBoss: false,
+            blindChips: 0,
+            gameChips: 0,
+            sortIdBase: 100,
         },
         out,
     });
@@ -68,7 +100,14 @@ test("Red Seal + Polychrome + Glass played triggers X9 Mult and glass_shatter ev
     const hands = createHandsTable();
     const card = makeCard(14, "Spades", 1, { enhancement: "m_glass", edition: "polychrome", seal: "Red" });
     const dollarsRef = { value: 10 };
-    const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+    const out = {
+        events: [],
+        dollarBuffer: 0,
+        jokerBuffer: 0,
+        consumableBuffer: 0,
+        sortIdsUsed: 0,
+        playingCardsDelta: 0,
+    };
     // High probNormal guarantees glass shatter (probNormal / 4 >= 1)
     const res = evaluatePlay({
         play: [card],
@@ -84,13 +123,39 @@ test("Red Seal + Polychrome + Glass played triggers X9 Mult and glass_shatter ev
         balance: false,
         chipsDollarCap: false,
         env: {
-            ante: 1, probNormal: 10, deckLen: 40, discardsLeft: 3, discardsUsedRound: 0,
-            handsLeft: 3, handsPlayedRound: 0, handsPlayedTotal: 0, dollars: 10, skips: 0,
-            consumablesLen: 0, consumableSlots: 2, jokerSlots: 5, tarotsUsed: 0, planetsUsed: 0,
-            mailCardId: 2, idolRank: 14, idolSuit: "Spades", ancientSuit: "Hearts", castleSuit: "Spades",
-            discountPercent: 0, observatory: false, consumableKeys: [], playingCardsLen: 52,
-            startingDeckSize: 52, steelTally: 0, stoneTally: 0, driverTally: 1, nineTally: 0,
-            blindIsBoss: false, blindChips: 0, gameChips: 0, sortIdBase: 100,
+            ante: 1,
+            probNormal: 10,
+            deckLen: 40,
+            discardsLeft: 3,
+            discardsUsedRound: 0,
+            handsLeft: 3,
+            handsPlayedRound: 0,
+            handsPlayedTotal: 0,
+            dollars: 10,
+            skips: 0,
+            consumablesLen: 0,
+            consumableSlots: 2,
+            jokerSlots: 5,
+            tarotsUsed: 0,
+            planetsUsed: 0,
+            mailCardId: 2,
+            idolRank: 14,
+            idolSuit: "Spades",
+            ancientSuit: "Hearts",
+            castleSuit: "Spades",
+            discountPercent: 0,
+            observatory: false,
+            consumableKeys: [],
+            playingCardsLen: 52,
+            startingDeckSize: 52,
+            steelTally: 0,
+            stoneTally: 0,
+            driverTally: 1,
+            nineTally: 0,
+            blindIsBoss: false,
+            blindChips: 0,
+            gameChips: 0,
+            sortIdBase: 100,
         },
         out,
     });
@@ -99,7 +164,7 @@ test("Red Seal + Polychrome + Glass played triggers X9 Mult and glass_shatter ev
     assert.equal(res.chips, 27);
     assert.equal(res.mult, 9);
     assert.equal(res.destroyed.length, 1);
-    assert.ok(res.events.some(e => e.kind === "glass_shatter" && e.card === card));
+    assert.ok(res.events.some((e) => e.kind === "glass_shatter" && e.card === card));
 });
 
 test("multi-modifier Jokers: Polychrome Eternal Rental & Holographic Perishable Rental lifecycle", () => {
@@ -107,13 +172,19 @@ test("multi-modifier Jokers: Polychrome Eternal Rental & Holographic Perishable 
     run.dollars = 20;
 
     const polyEtRent = createJokerInstance("j_joker", run.nextSortId(), {
-        edition: "polychrome", eternal: true, rental: true,
+        edition: "polychrome",
+        eternal: true,
+        rental: true,
     });
     const holoPerRent = createJokerInstance("j_popcorn", run.nextSortId(), {
-        edition: "holo", perishTally: 1, rental: true,
+        edition: "holo",
+        perishTally: 1,
+        rental: true,
     });
     const negPerPinned = createJokerInstance("j_banner", run.nextSortId(), {
-        edition: "negative", perishTally: 2, pinned: true,
+        edition: "negative",
+        perishTally: 2,
+        pinned: true,
     });
 
     run.addJoker(polyEtRent);
@@ -134,12 +205,18 @@ test("multi-modifier Jokers: Polychrome Eternal Rental & Holographic Perishable 
     run.hand[0].selected = true;
     const playRes = run.playSelectedHand();
     assert.equal(playRes.ok, true);
+    assert.ok(playRes.result);
     // Both Joker editions + abilities contributed
-    assert.ok(playRes.result.events.some(e => e.kind === "joker_edition" && e.joker === holoPerRent && e.dMult === 10));
-    assert.ok(playRes.result.events.some(e => e.kind === "joker_edition" && e.joker === polyEtRent && e.xMult === 1.5));
+    assert.ok(
+        playRes.result.events.some((e) => e.kind === "joker_edition" && e.joker === holoPerRent && e.dMult === 10)
+    );
+    assert.ok(
+        playRes.result.events.some((e) => e.kind === "joker_edition" && e.joker === polyEtRent && e.xMult === 1.5)
+    );
 
     // If first hand didn't finish the blind yet, win & end round once
     if (run.state === "PLAYING") {
+        assert.ok(run.activeBlind);
         run.chips = run.activeBlind.chips;
         run.endRound();
     }
@@ -148,6 +225,7 @@ test("multi-modifier Jokers: Polychrome Eternal Rental & Holographic Perishable 
     assert.equal(holoPerRent.debuffed, true);
     assert.equal(negPerPinned.perishTally, 1);
     assert.equal(negPerPinned.debuffed, false);
+    assert.ok(run.evalBreakdown);
     assert.equal(run.evalBreakdown.blindDollars >= 0, true);
 
     // Cash out & enter next blind: debuffed holoPerRent must NOT fire Holo +10 Mult or Popcorn Mult, while polyEtRent STILL fires!
@@ -157,8 +235,15 @@ test("multi-modifier Jokers: Polychrome Eternal Rental & Holographic Perishable 
     run.hand[0].selected = true;
     const play2 = run.playSelectedHand();
     assert.equal(play2.ok, true);
-    assert.equal(play2.result.events.some(e => e.joker === holoPerRent), false);
-    assert.equal(play2.result.events.some(e => e.kind === "joker_edition" && e.joker === polyEtRent && e.xMult === 1.5), true);
+    assert.ok(play2.result);
+    assert.equal(
+        play2.result.events.some((e) => e.joker === holoPerRent),
+        false
+    );
+    assert.equal(
+        play2.result.events.some((e) => e.kind === "joker_edition" && e.joker === polyEtRent && e.xMult === 1.5),
+        true
+    );
 
     // Selling Negative Perishable restores jokerSlots 6 -> 5 cleanly
     const sellNeg = run.sellJoker(run.jokers.indexOf(negPerPinned));
@@ -174,7 +259,11 @@ test("Blue Seal Foil held, Red Seal Steel+Gold held, Purple Seal Stone+Foil disc
     // Clear initial hand with controlled test cards so exact seal/enhancement hooks fire predictably
     const blueFoil = makeCard(10, "Clubs", run.nextSortId(), { edition: "foil", seal: "Blue" });
     const redSteel = makeCard(9, "Hearts", run.nextSortId(), { enhancement: "m_steel", seal: "Red" });
-    const purpleStoneFoil = makeCard(2, "Spades", run.nextSortId(), { enhancement: "m_stone", edition: "foil", seal: "Purple" });
+    const purpleStoneFoil = makeCard(2, "Spades", run.nextSortId(), {
+        enhancement: "m_stone",
+        edition: "foil",
+        seal: "Purple",
+    });
     const playAce = makeCard(14, "Spades", run.nextSortId(), {});
     run.hand = [blueFoil, redSteel, purpleStoneFoil, playAce];
 
@@ -191,15 +280,17 @@ test("Blue Seal Foil held, Red Seal Steel+Gold held, Purple Seal Stone+Foil disc
     freshPlay.selected = true;
     const pRes = run.playSelectedHand();
     assert.equal(pRes.ok, true);
+    assert.ok(pRes.result);
     // Held Red Seal Steel triggers twice: 1.5 * 1.5 = X2.25; lastHandPlayed = High Card
     assert.equal(run.lastHandPlayed, "High Card");
-    assert.ok(pRes.result.events.filter(e => e.kind === "held_card" && e.card === redSteel).length === 2);
+    assert.ok(pRes.result.events.filter((e) => e.kind === "held_card" && e.card === redSteel).length === 2);
 
     // Beat blind -> endRound: held Blue Seal Foil creates High Card planet ("c_pluto")
     run.hand = [blueFoil, redSteel];
+    assert.ok(run.activeBlind);
     run.chips = run.activeBlind.chips;
     run.endRound();
-    assert.ok(run.consumables.some(c => c.id === "c_pluto"));
+    assert.ok(run.consumables.some((c) => c.id === "c_pluto"));
 
     // Negative consumable created by Perkeo increments consumableSlots and removes on sell
     run.cashOut();
@@ -207,5 +298,5 @@ test("Blue Seal Foil held, Red Seal Steel+Gold held, Purple Seal Stone+Foil disc
     const slotsBefore = run.consumableSlots;
     run.leaveShop();
     assert.equal(run.consumableSlots, slotsBefore + 1);
-    assert.ok(run.consumables.some(c => c.negative === true));
+    assert.ok(run.consumables.some((c) => c.negative === true));
 });

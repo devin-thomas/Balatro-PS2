@@ -2,7 +2,7 @@
 
 import { RngState, LuaRandom, generateRandomSeed } from "./rng.js";
 import {
-    SUITS,
+    cardFrontFromIndex,
     createHandsTable,
     levelUpHand,
     mostPlayedPokerHand,
@@ -10,7 +10,7 @@ import {
     sortCards,
     makeCard,
 } from "./cards.js";
-import { DECK_BY_ID, BLIND_BY_ID, CONSUMABLE_BY_ID, JOKER_BY_ID } from "./items_data.js";
+import { DECK_BY_ID, CONSUMABLE_BY_ID } from "./items_data.js";
 import { getStakeModifiers, RENTAL_RATE } from "./stakes.js";
 import { startingParams, buildDeck } from "./decks.js";
 import {
@@ -37,7 +37,7 @@ import {
 } from "./jokers.js";
 import { CHALLENGE_BY_ID, buildChallengeDeck } from "./challenges.js";
 import { evaluatePlay } from "./scoring.js";
-import { elementIndex, planetForHand, poolDraw, getCurrentPool } from "./pools.js";
+import { elementIndex, planetForHand } from "./pools.js";
 import { canUseConsumable, useConsumableKey } from "./consumables.js";
 import {
     addTag,
@@ -66,59 +66,110 @@ import {
     sellConsumable,
 } from "./shop.js";
 
+/** @typedef {import("./contracts.js").Suit} Suit */
+/** @typedef {import("./contracts.js").Card} Card */
+/** @typedef {import("./contracts.js").HandSortMode} HandSortMode */
+/** @typedef {import("./contracts.js").HandType} HandType */
+/** @typedef {import("./contracts.js").HandsTable} HandsTable */
+/** @typedef {import("./contracts.js").EvalMods} EvalMods */
+/** @typedef {import("./contracts.js").StakeModifiers} StakeModifiers */
+/** @typedef {import("./contracts.js").DeckDef} DeckDef */
+/** @typedef {import("./contracts.js").BlindDef} BlindDef */
+/** @typedef {import("./contracts.js").ActiveBlind} ActiveBlind */
+/** @typedef {import("./contracts.js").JokerInstance} JokerInstance */
+/** @typedef {import("./contracts.js").ConsumableSet} ConsumableSet */
+/** @typedef {import("./contracts.js").ConsumableInstance} ConsumableInstance */
+/** @typedef {import("./contracts.js").TagInstance} TagInstance */
+/** @typedef {import("./contracts.js").ShopState} ShopState */
+/** @typedef {import("./contracts.js").ShopItemOffer} ShopItemOffer */
+/** @typedef {import("./contracts.js").PackOffer} PackOffer */
+/** @typedef {import("./contracts.js").PackState} PackState */
+/** @typedef {import("./contracts.js").ChallengeDef} ChallengeDef */
+/** @typedef {import("./contracts.js").ChallengeRulesState} ChallengeRulesState */
+/** @typedef {import("./contracts.js").BlindStage} BlindStage */
+/** @typedef {import("./contracts.js").RunStateName} RunStateName */
+/** @typedef {import("./contracts.js").JokerEnv} JokerEnv */
+/** @typedef {import("./contracts.js").JokerOutbox} JokerOutbox */
+/** @typedef {import("./contracts.js").PlayResult} PlayResult */
+/** @typedef {import("./contracts.js").HandPreview} HandPreview */
+/** @typedef {import("./contracts.js").EvalBreakdown} EvalBreakdown */
+/** @typedef {import("./contracts.js").ActionResult} ActionResult */
+/** @typedef {import("./contracts.js").RunOptions} RunOptions */
+
 const WIN_ANTE = 8;
 
 export class BalatroRun {
+    /**
+     * @param {RunOptions} [opts]
+     */
     constructor(opts) {
+        /** @type {RunOptions} */
         const o = opts || {};
-        const seed = (o.seed && String(o.seed).trim()) ? String(o.seed).trim().toUpperCase() : generateRandomSeed();
-        const challengeDef = o.challengeId ? (CHALLENGE_BY_ID[o.challengeId] || null) : null;
-        const deckKey = challengeDef ? "b_challenge" : (DECK_BY_ID[o.deckKey] ? o.deckKey : "b_red");
+        const seed = o.seed && String(o.seed).trim() ? String(o.seed).trim().toUpperCase() : generateRandomSeed();
+        const challengeDef = o.challengeId ? CHALLENGE_BY_ID[o.challengeId] || null : null;
+        const deckKey = challengeDef ? "b_challenge" : o.deckKey && DECK_BY_ID[o.deckKey] ? o.deckKey : "b_red";
         const stakeLevel = challengeDef ? 1 : Math.max(1, Math.min(8, o.stakeLevel || 1));
 
+        /** @type {string} */
         this.seed = seed;
+        /** @type {RngState} */
         this.rng = new RngState(seed);
+        /** @type {string} */
         this.deckKey = deckKey;
+        /** @type {DeckDef} */
         this.deckDef = DECK_BY_ID[deckKey];
+        /** @type {number} */
         this.stakeLevel = stakeLevel;
+        /** @type {StakeModifiers} */
         this.stakeMods = getStakeModifiers(stakeLevel);
 
+        /** @type {string | null} */
         this.challengeId = challengeDef ? challengeDef.id : null;
+        /** @type {ChallengeDef | null} */
         this.challengeDef = challengeDef;
+        /** @type {boolean} */
         this.seeded = !!o.seeded;
+        /** @type {Record<string, boolean> | null} */
         this.unlockedKeys = o.unlockedKeys || null;
+        /** @type {((type: string, payload: Record<string, unknown>, run: BalatroRun) => void) | null} */
         this.onEvent = typeof o.onEvent === "function" ? o.onEvent : null;
         this.inflationCount = 0;
         this.everHadFiveOrMoreJokers = false;
-        this.heartsPlayedThisRound = 0;
 
+        /** @type {ChallengeRulesState} */
         this.challengeRules = Object.create(null);
+        /** @type {Record<string, boolean>} */
         this.bannedKeys = Object.create(null);
+        /** @type {Record<string, number>} */
         const modOverrides = Object.create(null);
         if (challengeDef && challengeDef.rules) {
             const cust = challengeDef.rules.custom || [];
             for (let i = 0; i < cust.length; i++) {
                 const r = cust[i];
                 if (r.id === "no_reward_specific") {
-                    if (!this.challengeRules.noRewardSpecific) this.challengeRules.noRewardSpecific = Object.create(null);
-                    this.challengeRules.noRewardSpecific[r.value] = true;
+                    if (!this.challengeRules.noRewardSpecific)
+                        this.challengeRules.noRewardSpecific = Object.create(null);
+                    if (typeof r.value === "string" && this.challengeRules.noRewardSpecific) {
+                        this.challengeRules.noRewardSpecific[r.value] = true;
+                    }
                 } else if (r.id === "no_reward") this.challengeRules.noReward = true;
                 else if (r.id === "no_extra_hand_money") this.challengeRules.noExtraHandMoney = true;
                 else if (r.id === "no_interest") this.challengeRules.noInterest = true;
                 else if (r.id === "chips_dollar_cap") this.challengeRules.chipsDollarCap = true;
-                else if (r.id === "flipped_cards") this.challengeRules.flippedCards = r.value || 4;
-                else if (r.id === "minus_hand_size_per_X_dollar") this.challengeRules.minusHandSizePerXDollar = r.value || 5;
+                else if (r.id === "flipped_cards") this.challengeRules.flippedCards = Number(r.value) || 4;
+                else if (r.id === "minus_hand_size_per_X_dollar")
+                    this.challengeRules.minusHandSizePerXDollar = Number(r.value) || 5;
                 else if (r.id === "all_eternal") this.challengeRules.allEternal = true;
                 else if (r.id === "debuff_played_cards") this.challengeRules.debuffPlayedCards = true;
-                else if (r.id === "set_eternal_ante") this.challengeRules.setEternalAnte = r.value || 4;
-                else if (r.id === "set_joker_slots_ante") this.challengeRules.setJokerSlotsAnte = r.value || 4;
+                else if (r.id === "set_eternal_ante") this.challengeRules.setEternalAnte = Number(r.value) || 4;
+                else if (r.id === "set_joker_slots_ante") this.challengeRules.setJokerSlotsAnte = Number(r.value) || 4;
                 else if (r.id === "inflation") this.challengeRules.inflation = true;
                 else if (r.id === "no_shop_jokers") this.challengeRules.noShopJokers = true;
-                else if (r.id === "discard_cost") this.challengeRules.discardCost = r.value || 1;
+                else if (r.id === "discard_cost") this.challengeRules.discardCost = Number(r.value) || 1;
             }
             const mods = challengeDef.rules.modifiers || [];
             for (let i = 0; i < mods.length; i++) {
-                modOverrides[mods[i].id] = mods[i].value;
+                modOverrides[mods[i].id] = Number(mods[i].value);
             }
         }
         if (challengeDef && challengeDef.restrictions) {
@@ -150,12 +201,19 @@ export class BalatroRun {
         this.moneyPerDiscard = params.moneyPerDiscard;
         this.startingDeckSize = 52;
 
+        /** @type {RunStateName} */
         this.state = "BLIND_SELECT";
+        /** @type {Card[]} */
         this.deck = [];
+        /** @type {Card[]} */
         this.hand = [];
+        /** @type {HandSortMode} */
         this.handSort = "rank";
+        /** @type {Card[]} */
         this.discardPile = [];
+        /** @type {Card[]} */
         this.destroyedCards = [];
+        /** @type {HandsTable} */
         this.hands = createHandsTable();
 
         this.ante = 1;
@@ -171,11 +229,13 @@ export class BalatroRun {
         this.discardsLeft = params.discards;
         this.unusedDiscards = 0;
         this.handSize = params.handSize;
+        /** @type {number | null} */
         this.tempHandsize = null;
 
         this.baseRerollCost = params.rerollCost;
         this.rerollCost = params.rerollCost;
         this.rerollCostIncrease = 0;
+        /** @type {number | null} */
         this.tempRerollCost = null;
         this.freeRerolls = 0;
 
@@ -199,40 +259,60 @@ export class BalatroRun {
         this.handsPlayedTotal = 0;
         this.skips = 0;
 
+        /** @type {Record<string, number>} */
         this.bossesUsed = Object.create(null);
+        /** @type {string} */
         this.bossChoice = getNewBoss(this.rng, this.bossesUsed, 1, WIN_ANTE, this.bannedKeys);
+        /** @type {BlindStage} */
         this.blindOnDeck = "Small"; // Small | Big | Boss
+        /** @type {ActiveBlind | null} */
         this.activeBlind = null;
         this.smallDefeated = false;
         this.bigDefeated = false;
         this.smallSkipped = false;
         this.bigSkipped = false;
         this.bossRerolled = false;
+        /** @type {string | null} */
         this.forcedTag = null;
         this.lastBlindBoss = false;
 
+        /** @type {HandType} */
         this.mostPlayedHand = "High Card";
+        /** @type {HandType | null} */
         this.lastHandPlayed = null;
+        /** @type {number | null} */
         this.forcedCard = null;
 
+        /** @type {JokerInstance[]} */
         this.jokers = [];
+        /** @type {ConsumableInstance[]} */
         this.consumables = [];
+        /** @type {Record<string, number>} */
         this.usedKeys = Object.create(null);
+        /** @type {Record<string, boolean>} */
         this.usedVouchers = Object.create(null);
+        /** @type {Record<string, boolean>} */
         this.poolFlags = Object.create(null);
 
+        /** @type {ShopState | null} */
         this.shop = null;
+        /** @type {PackState | null} */
         this.pack = null;
+        /** @type {string | null} */
         this.currentVoucher = null;
         this.blindTagSmall = "";
         this.blindTagBig = "";
+        /** @type {TagInstance[]} */
         this.tags = [];
+        /** @type {Record<number, (HandType | null)[]>} */
         this.orbitalChoices = Object.create(null);
         this.firstShopBuffoon = false;
         this.shopFree = false;
         this.shopD6ed = false;
 
+        /** @type {string | null} */
         this.lastTarotPlanet = null;
+        /** @type {Record<string, number>} */
         this.consumableUsage = Object.create(null);
         this.tarotsUsed = 0;
         this.ectoMinus = 1;
@@ -240,14 +320,19 @@ export class BalatroRun {
 
         this.mailCardId = 14;
         this.idolRank = 14;
+        /** @type {Suit} */
         this.idolSuit = "Spades";
+        /** @type {Suit | null} */
         this.ancientSuit = null;
+        /** @type {Suit} */
         this.castleSuit = "Spades";
 
         this.sortIdCounter = 0;
         this.playingCardCounter = 0;
         this.pendingCashout = 0;
+        /** @type {EvalBreakdown | null} */
         this.evalBreakdown = null;
+        /** @type {PlayResult | null} */
         this.lastPlay = null;
         this.won = false;
         this.endless = false;
@@ -265,6 +350,7 @@ export class BalatroRun {
         this.blindTagBig = nextTagKey(this);
 
         // Build and shuffle deck
+        /** @type {Card[]} */
         let deck;
         if (this.challengeDef) {
             let sid = 0;
@@ -299,27 +385,12 @@ export class BalatroRun {
             }
         }
 
-        // Roll joker targets (before Checkered conversion, matching game.lua:2385-2389)
+        // Roll initial joker targets (Checkered suit conversion is handled in buildDeck)
         this.resetIdolCard();
         this.resetMailRank();
         this.ancientSuit = null;
         this.resetAncientCard();
         this.resetCastleCard();
-
-        if (params.checkered) {
-            for (let i = 0; i < this.deck.length; i++) {
-                const c = this.deck[i];
-                if (c.suit === "Clubs") {
-                    if (!c.origSuit) c.origSuit = "Clubs";
-                    c.suit = "Spades";
-                    c.row = 3;
-                } else if (c.suit === "Diamonds") {
-                    if (!c.origSuit) c.origSuit = "Diamonds";
-                    c.suit = "Hearts";
-                    c.row = 0;
-                }
-            }
-        }
 
         for (let i = 0; i < params.consumables.length; i++) {
             this.addConsumable(params.consumables[i]);
@@ -328,29 +399,49 @@ export class BalatroRun {
         this.enterBlindSelect();
     }
 
+    /**
+     * @returns {number}
+     */
     nextSortId() {
         this.sortIdCounter += 1;
         return this.sortIdCounter;
     }
 
+    /**
+     * @param {string} key
+     * @returns {void}
+     */
     addUsed(key) {
         this.usedKeys[key] = (this.usedKeys[key] || 0) + 1;
     }
 
+    /**
+     * @param {string} key
+     * @returns {void}
+     */
     removeUsed(key) {
         if (!this.usedKeys[key]) return;
         this.usedKeys[key] -= 1;
         if (this.usedKeys[key] <= 0) delete this.usedKeys[key];
     }
 
+    /**
+     * @returns {boolean}
+     */
     showmanOwned() {
         return findJoker(this.jokers, "j_ring_master");
     }
 
+    /**
+     * @returns {boolean}
+     */
     astronomerOwned() {
         return findJoker(this.jokers, "j_astronomer");
     }
 
+    /**
+     * @returns {EvalMods}
+     */
     liveEvalMods() {
         return {
             fourFingers: findJoker(this.jokers, "j_four_fingers"),
@@ -359,10 +450,18 @@ export class BalatroRun {
         };
     }
 
+    /**
+     * @param {string} type
+     * @param {Record<string, unknown>} [payload]
+     * @returns {void}
+     */
     emitEvent(type, payload) {
         if (this.onEvent) this.onEvent(type, payload || {}, this);
     }
 
+    /**
+     * @returns {number}
+     */
     effectiveHandSize() {
         let sz = this.handSize;
         if (this.challengeRules && this.challengeRules.minusHandSizePerXDollar) {
@@ -371,28 +470,49 @@ export class BalatroRun {
         return Math.max(1, sz);
     }
 
+    /**
+     * @param {number} cost
+     * @returns {boolean}
+     */
     affordable(cost) {
-        return cost <= 0 || cost <= (this.dollars - this.bankruptAt);
+        return cost <= 0 || cost <= this.dollars - this.bankruptAt;
     }
 
+    /**
+     * @param {BlindDef} proto
+     * @returns {number}
+     */
     blindReward(proto) {
         if (this.challengeRules && this.challengeRules.noReward) return 0;
         if (this.challengeRules && this.challengeRules.noRewardSpecific) {
-            const stage = proto.id === "bl_small" ? "Small" : (proto.id === "bl_big" ? "Big" : "Boss");
+            const stage = proto.id === "bl_small" ? "Small" : proto.id === "bl_big" ? "Big" : "Boss";
             if (this.challengeRules.noRewardSpecific[stage]) return 0;
         }
         if (proto.id === "bl_small" && this.stakeMods.noSmallBlindReward) return 0;
         return proto.dollars;
     }
 
+    /**
+     * @param {BlindDef} proto
+     * @param {number} ante
+     * @returns {number}
+     */
     blindRequirement(proto, ante) {
         return getBlindChipsRequirement(proto, ante, this.stakeMods.scaling, this.anteScaling);
     }
 
+    /**
+     * @param {HandType} ht
+     * @param {number} amount
+     * @returns {void}
+     */
     levelUpHand(ht, amount) {
         levelUpHand(this.hands, ht, amount);
     }
 
+    /**
+     * @returns {void}
+     */
     enterBlindSelect() {
         this.state = "BLIND_SELECT";
         this.rollOrbitalChoices();
@@ -400,6 +520,9 @@ export class BalatroRun {
         applyNewBlindChoiceTags(this);
     }
 
+    /**
+     * @returns {void}
+     */
     rollOrbitalChoices() {
         if (!this.orbitalChoices[this.ante]) this.orbitalChoices[this.ante] = [null, null, null];
         const entry = this.orbitalChoices[this.ante];
@@ -410,11 +533,19 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @param {BlindStage} stage
+     * @returns {HandType | null}
+     */
     orbitalChoice(stage) {
-        const slot = stage === "Small" ? 0 : (stage === "Big" ? 1 : 2);
+        const slot = stage === "Small" ? 0 : stage === "Big" ? 1 : 2;
         return this.orbitalChoices[this.ante] ? this.orbitalChoices[this.ante][slot] : null;
     }
 
+    /**
+     * @param {JokerInstance} j
+     * @returns {void}
+     */
     addJoker(j) {
         if (j.edition === "negative") this.jokerSlots += 1;
         this.jokerPassivesOn(j);
@@ -428,11 +559,19 @@ export class BalatroRun {
         if (this.jokers.length > 4) this.everHadFiveOrMoreJokers = true;
     }
 
+    /**
+     * @param {JokerInstance} copy
+     * @returns {void}
+     */
     addCopiedJoker(copy) {
         this.addJoker(copy);
         if (copy.perishTally === 0) this.jokerPassivesOff(copy);
     }
 
+    /**
+     * @param {number} idx
+     * @returns {void}
+     */
     removeJokerAt(idx) {
         const j = this.jokers.splice(idx, 1)[0];
         if (!j) return;
@@ -441,17 +580,30 @@ export class BalatroRun {
         this.removeUsed(j.id);
     }
 
+    /**
+     * @param {string} key
+     * @returns {ConsumableInstance}
+     */
     addConsumable(key) {
         const c = createConsumableInstance(this, key);
         this.consumables.push(c);
         return c;
     }
 
+    /**
+     * @param {JokerInstance} j
+     * @returns {void}
+     */
     jokerPassivesOn(j) {
         if (j.id === "j_juggler") this.handSize += 1;
-        else if (j.id === "j_drunkard") { this.roundResetsDiscards += 1; this.discardsLeft += 1; }
-        else if (j.id === "j_merry_andy") { this.handSize -= 1; this.roundResetsDiscards += 3; this.discardsLeft += 3; }
-        else if (j.id === "j_credit_card") this.bankruptAt -= 20;
+        else if (j.id === "j_drunkard") {
+            this.roundResetsDiscards += 1;
+            this.discardsLeft += 1;
+        } else if (j.id === "j_merry_andy") {
+            this.handSize -= 1;
+            this.roundResetsDiscards += 3;
+            this.discardsLeft += 3;
+        } else if (j.id === "j_credit_card") this.bankruptAt -= 20;
         else if (j.id === "j_chicot") {
             if (this.activeBlind && this.activeBlind.proto.isBoss && !this.activeBlind.disabled) {
                 this.disableBoss();
@@ -473,11 +625,20 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @param {JokerInstance} j
+     * @returns {void}
+     */
     jokerPassivesOff(j) {
         if (j.id === "j_juggler") this.handSize -= 1;
-        else if (j.id === "j_drunkard") { this.roundResetsDiscards -= 1; this.discardsLeft -= 1; }
-        else if (j.id === "j_merry_andy") { this.handSize += 1; this.roundResetsDiscards -= 3; this.discardsLeft -= 3; }
-        else if (j.id === "j_credit_card") this.bankruptAt += 20;
+        else if (j.id === "j_drunkard") {
+            this.roundResetsDiscards -= 1;
+            this.discardsLeft -= 1;
+        } else if (j.id === "j_merry_andy") {
+            this.handSize += 1;
+            this.roundResetsDiscards -= 3;
+            this.discardsLeft -= 3;
+        } else if (j.id === "j_credit_card") this.bankruptAt += 20;
         else if (j.id === "j_chaos") {
             this.freeRerolls -= 1;
             calculateRerollCost(this, true);
@@ -495,6 +656,11 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @param {number} idx
+     * @param {boolean} debuff
+     * @returns {void}
+     */
     setJokerDebuffed(idx, debuff) {
         const j = this.jokers[idx];
         if (!j) return;
@@ -505,6 +671,9 @@ export class BalatroRun {
         else this.jokerPassivesOn(j);
     }
 
+    /**
+     * @returns {void}
+     */
     jokerSellingCardPass() {
         for (let i = 0; i < this.jokers.length; i++) {
             const res = resolveEffectiveJoker(this.jokers, i);
@@ -513,11 +682,19 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @param {string} key
+     * @returns {void}
+     */
     applyVoucher(key) {
         applyVoucherEffect(this, key);
     }
 
+    /**
+     * @returns {{ sortId: number, rank: number, suit: Suit }[]}
+     */
     validResetCards() {
+        /** @type {{ sortId: number, rank: number, suit: Suit }[]} */
         const all = [];
         const lists = [this.deck, this.hand, this.discardPile];
         for (let a = 0; a < lists.length; a++) {
@@ -530,6 +707,9 @@ export class BalatroRun {
         return all;
     }
 
+    /**
+     * @returns {void}
+     */
     resetIdolCard() {
         this.idolRank = 14;
         this.idolSuit = "Spades";
@@ -541,6 +721,9 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @returns {void}
+     */
     resetMailRank() {
         this.mailCardId = 14;
         const cards = this.validResetCards();
@@ -550,12 +733,19 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @returns {void}
+     */
     resetAncientCard() {
+        /** @type {readonly Suit[]} */
         const order = ["Spades", "Hearts", "Clubs", "Diamonds"];
-        const pool = order.filter(s => s !== this.ancientSuit);
+        const pool = order.filter((s) => s !== this.ancientSuit);
         this.ancientSuit = pool[elementIndex(this.rng, "anc" + this.ante, pool.length)];
     }
 
+    /**
+     * @returns {void}
+     */
     resetCastleCard() {
         this.castleSuit = "Spades";
         const cards = this.validResetCards();
@@ -565,9 +755,17 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @param {readonly Card[]} [inPlay]
+     * @returns {JokerEnv}
+     */
     jokerEnv(inPlay) {
         const extraPlay = inPlay || [];
-        let steel = 0, stone = 0, driver = 0, nine = 0, len = 0;
+        let steel = 0,
+            stone = 0,
+            driver = 0,
+            nine = 0,
+            len = 0;
         const lists = [this.deck, this.hand, this.discardPile, extraPlay];
         for (let a = 0; a < lists.length; a++) {
             for (let i = 0; i < lists[a].length; i++) {
@@ -608,7 +806,7 @@ export class BalatroRun {
             castleSuit: this.castleSuit,
             discountPercent: this.discountPercent,
             observatory: !!this.usedVouchers["v_observatory"],
-            consumableKeys: this.consumables.map(c => c.id),
+            consumableKeys: this.consumables.map((c) => c.id),
             playingCardsLen: len,
             startingDeckSize: this.startingDeckSize,
             steelTally: steel,
@@ -622,6 +820,10 @@ export class BalatroRun {
         };
     }
 
+    /**
+     * @param {JokerOutbox} out
+     * @returns {void}
+     */
     applyJokerOutbox(out) {
         this.sortIdCounter += out.sortIdsUsed || 0;
         this.playingCardCounter += out.playingCardsDelta || 0;
@@ -631,7 +833,7 @@ export class BalatroRun {
                 const k = createConsumableKey(this, ev.set, ev.append, false);
                 this.addConsumable(k);
             } else if (ev.type === "destroy_joker") {
-                const pos = this.jokers.findIndex(j => j.sortId === ev.sortId);
+                const pos = this.jokers.findIndex((j) => j.sortId === ev.sortId);
                 if (pos !== -1) this.removeJokerAt(pos);
             } else if (ev.type === "set_gros_michel_extinct") {
                 this.poolFlags["gros_michel_extinct"] = true;
@@ -647,14 +849,15 @@ export class BalatroRun {
                 this.discardsLeft = 0;
             } else if (ev.type === "create_marble_stone") {
                 const fIdx = elementIndex(this.rng, "marb_fr" + this.ante, 52);
-                const front = cardFrontFromIndexSafe(fIdx);
+                const front = cardFrontFromIndex(fIdx);
                 this.playingCardCounter += 1;
                 const card = makeCard(front.rank, front.suit, this.nextSortId(), { enhancement: "m_stone" });
                 this.deck.unshift(card);
             } else if (ev.type === "create_certificate") {
                 const fIdx = elementIndex(this.rng, "cert_fr" + this.ante, 52);
-                const front = cardFrontFromIndexSafe(fIdx);
+                const front = cardFrontFromIndex(fIdx);
                 const sPoll = this.rng.random("certsl" + this.ante);
+                /** @type {import("./contracts.js").Seal} */
                 let seal = "Purple";
                 if (sPoll > 0.75) seal = "Red";
                 else if (sPoll > 0.5) seal = "Blue";
@@ -672,10 +875,14 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @returns {ActionResult}
+     */
     selectBlind() {
         if (this.state !== "BLIND_SELECT") return { ok: false, error: "Wrong state" };
         this.round += 1;
-        const blindId = this.blindOnDeck === "Small" ? "bl_small" : (this.blindOnDeck === "Big" ? "bl_big" : this.bossChoice);
+        const blindId =
+            this.blindOnDeck === "Small" ? "bl_small" : this.blindOnDeck === "Big" ? "bl_big" : this.bossChoice;
         this.handsLeft = Math.max(1, this.roundResetsHands);
         this.discardsLeft = Math.max(0, this.roundResetsDiscards);
         this.handsPlayedRound = 0;
@@ -683,7 +890,7 @@ export class BalatroRun {
         this.heartsPlayedThisRound = 0;
 
         this.rerollCostIncrease = 0;
-        this.freeRerolls = this.jokers.filter(j => j.id === "j_chaos" && !j.debuffed).length;
+        this.freeRerolls = this.jokers.filter((j) => j.id === "j_chaos" && !j.debuffed).length;
         calculateRerollCost(this, true);
 
         const hKeys = Object.keys(this.hands);
@@ -692,7 +899,7 @@ export class BalatroRun {
         const blind = createActiveBlind(blindId, this.ante, this.stakeMods.scaling, this.anteScaling);
         this.lastBlindBoss = blind.proto.isBoss;
 
-        [this.deck, this.hand, this.discardPile].forEach(arr => {
+        [this.deck, this.hand, this.discardPile].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) arr[i].faceDown = false;
         });
 
@@ -724,7 +931,7 @@ export class BalatroRun {
 
         const pareidolia = findJoker(this.jokers, "j_pareidolia");
         const smeared = findJoker(this.jokers, "j_smeared");
-        [this.deck, this.hand, this.discardPile].forEach(arr => {
+        [this.deck, this.hand, this.discardPile].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) {
                 arr[i].debuff = !!arr[i].permaDebuff || isCardDebuffedByBlind(blind, arr[i], pareidolia, smeared);
             }
@@ -732,7 +939,15 @@ export class BalatroRun {
         this.activeBlind = blind;
 
         const env = this.jokerEnv();
-        const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+        /** @type {JokerOutbox} */
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
         runSettingBlindHooks(this.jokers, env, out, this.rng);
         this.applyJokerOutbox(out);
 
@@ -744,22 +959,37 @@ export class BalatroRun {
         return { ok: true };
     }
 
+    /**
+     * @returns {void}
+     */
     drawToHand() {
         const blind = this.activeBlind;
-        const serpent = blind && !blind.disabled && blind.id === "bl_serpent" &&
+        const serpent =
+            blind &&
+            !blind.disabled &&
+            blind.id === "bl_serpent" &&
             (this.handsPlayedRound > 0 || this.discardsUsedRound > 0);
         const effHandSize = this.effectiveHandSize();
-        const space = serpent ? Math.min(this.deck.length, 3) : Math.min(this.deck.length, Math.max(0, effHandSize - this.hand.length));
+        const space = serpent
+            ? Math.min(this.deck.length, 3)
+            : Math.min(this.deck.length, Math.max(0, effHandSize - this.hand.length));
         const pareidolia = findJoker(this.jokers, "j_pareidolia");
 
         for (let i = 0; i < space; i++) {
             const card = this.deck.pop();
+            if (!card) break;
             card.selected = false;
             card.faceDown = stayFlippedByBlind(
-                blind, this.rng, card, this.handsPlayedRound, this.discardsUsedRound, this.probNormal, pareidolia
+                blind,
+                this.rng,
+                card,
+                this.handsPlayedRound,
+                this.discardsUsedRound,
+                this.probNormal,
+                pareidolia
             );
             if (this.challengeRules && this.challengeRules.flippedCards && !card.faceDown) {
-                if (this.rng.random("flipped_cards" + this.ante) < (1.0 / this.challengeRules.flippedCards)) {
+                if (this.rng.random("flipped_cards" + this.ante) < 1.0 / this.challengeRules.flippedCards) {
                     card.faceDown = true;
                 }
             }
@@ -768,7 +998,15 @@ export class BalatroRun {
         sortCards(this.hand, this.handSort);
 
         if (this.handsPlayedRound === 0 && this.discardsUsedRound === 0) {
-            const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+            /** @type {JokerOutbox} */
+            const out = {
+                events: [],
+                dollarBuffer: 0,
+                jokerBuffer: 0,
+                consumableBuffer: 0,
+                sortIdsUsed: 0,
+                playingCardsDelta: 0,
+            };
             runFirstHandDrawnHooks(this.jokers, out);
             this.applyJokerOutbox(out);
         }
@@ -776,9 +1014,9 @@ export class BalatroRun {
         let crimson = false;
         if (blind && !blind.disabled) {
             if (blind.id === "bl_final_bell") {
-                const hasForced = this.forcedCard && this.hand.some(c => c.sortId === this.forcedCard);
+                const hasForced = this.forcedCard && this.hand.some((c) => c.sortId === this.forcedCard);
                 if (!hasForced && this.hand.length > 0) {
-                    const ids = this.hand.map(c => c.sortId).sort((a, b) => a - b);
+                    const ids = this.hand.map((c) => c.sortId).sort((a, b) => a - b);
                     this.forcedCard = ids[elementIndex(this.rng, "cerulean_bell", ids.length)];
                     for (let i = 0; i < this.hand.length; i++) {
                         this.hand[i].forcedSelection = this.hand[i].sortId === this.forcedCard;
@@ -792,18 +1030,21 @@ export class BalatroRun {
 
         if (crimson) {
             const cand = this.jokers
-                .filter(j => !j.debuffed || this.jokers.length < 2)
-                .map(j => j.sortId)
+                .filter((j) => !j.debuffed || this.jokers.length < 2)
+                .map((j) => j.sortId)
                 .sort((a, b) => a - b);
             for (let i = 0; i < this.jokers.length; i++) this.setJokerDebuffed(i, false);
             if (cand.length > 0) {
                 const sid = cand[elementIndex(this.rng, "crimson_heart", cand.length)];
-                const idx = this.jokers.findIndex(j => j.sortId === sid);
+                const idx = this.jokers.findIndex((j) => j.sortId === sid);
                 if (idx !== -1) this.setJokerDebuffed(idx, true);
             }
         }
     }
 
+    /**
+     * @returns {void}
+     */
     disableBoss() {
         const blind = this.activeBlind;
         if (!blind || blind.disabled) return;
@@ -819,12 +1060,14 @@ export class BalatroRun {
             this.handSize += 1;
             if (this.deck.length > 0) {
                 const card = this.deck.pop();
-                card.selected = false;
-                this.hand.push(card);
-                sortCards(this.hand, this.handSort);
+                if (card) {
+                    card.selected = false;
+                    this.hand.push(card);
+                    sortCards(this.hand, this.handSort);
+                }
             }
         }
-        [this.deck, this.hand, this.discardPile].forEach(arr => {
+        [this.deck, this.hand, this.discardPile].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) arr[i].debuff = !!arr[i].permaDebuff;
         });
         if (blind.proto.isBoss && this.chips >= blind.chips && this.state === "PLAYING") {
@@ -832,6 +1075,9 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @returns {ActionResult}
+     */
     skipBlind() {
         if (this.state !== "BLIND_SELECT") return { ok: false, error: "Wrong state" };
         if (this.blindOnDeck === "Boss") return { ok: false, error: "Cannot skip Boss" };
@@ -852,12 +1098,20 @@ export class BalatroRun {
         return { ok: true };
     }
 
+    /**
+     * @returns {boolean}
+     */
     canRerollBoss() {
-        return this.state === "BLIND_SELECT" &&
-            (this.dollars - this.bankruptAt - 10 >= 0) &&
-            (!!this.usedVouchers["v_retcon"] || (!!this.usedVouchers["v_directors_cut"] && !this.bossRerolled));
+        return (
+            this.state === "BLIND_SELECT" &&
+            this.dollars - this.bankruptAt - 10 >= 0 &&
+            (!!this.usedVouchers["v_retcon"] || (!!this.usedVouchers["v_directors_cut"] && !this.bossRerolled))
+        );
     }
 
+    /**
+     * @returns {ActionResult}
+     */
     rerollBoss() {
         if (!this.canRerollBoss()) return { ok: false, error: "Cannot reroll boss" };
         this.bossRerolled = true;
@@ -867,11 +1121,20 @@ export class BalatroRun {
         return { ok: true };
     }
 
+    /**
+     * @param {HandSortMode} mode
+     * @returns {void}
+     */
     sortHand(mode) {
         this.handSort = mode;
         sortCards(this.hand, this.handSort);
     }
 
+    /**
+     * @param {number} from
+     * @param {number} to
+     * @returns {boolean}
+     */
     moveHandCard(from, to) {
         if (from < 0 || from >= this.hand.length || to < 0 || to >= this.hand.length || from === to) return false;
         const c = this.hand.splice(from, 1)[0];
@@ -879,6 +1142,11 @@ export class BalatroRun {
         return true;
     }
 
+    /**
+     * @param {number} from
+     * @param {number} to
+     * @returns {boolean}
+     */
     moveJoker(from, to) {
         if (from < 0 || from >= this.jokers.length || to < 0 || to >= this.jokers.length || from === to) return false;
         if (this.jokers[from].pinned || this.jokers[to].pinned) return false;
@@ -887,8 +1155,11 @@ export class BalatroRun {
         return true;
     }
 
+    /**
+     * @returns {HandPreview | null}
+     */
     previewSelectedHand() {
-        const sel = this.hand.filter(c => c.selected);
+        const sel = this.hand.filter((c) => c.selected);
         if (sel.length === 0) return null;
         const info = getPokerHandInfo(sel, this.liveEvalMods());
         const row = this.hands[info.handType];
@@ -901,18 +1172,23 @@ export class BalatroRun {
         };
     }
 
+    /**
+     * @returns {ActionResult}
+     */
     playSelectedHand() {
         if (this.state !== "PLAYING") return { ok: false, error: "Wrong state" };
+        /** @type {number[]} */
         const indices = [];
         for (let i = 0; i < this.hand.length; i++) {
             if (this.hand[i].selected) indices.push(i);
         }
         if (indices.length === 0 || indices.length > 5) return { ok: false, error: "Select 1-5 cards" };
         if (this.forcedCard) {
-            const fi = this.hand.findIndex(c => c.sortId === this.forcedCard);
+            const fi = this.hand.findIndex((c) => c.sortId === this.forcedCard);
             if (fi !== -1 && indices.indexOf(fi) === -1) return { ok: false, error: "Forced card must be played" };
         }
 
+        /** @type {Card[]} */
         const play = [];
         for (let i = indices.length - 1; i >= 0; i--) {
             const c = this.hand.splice(indices[i], 1)[0];
@@ -927,17 +1203,19 @@ export class BalatroRun {
         if (blind && !blind.disabled) {
             if (blind.id === "bl_hook") {
                 blind.triggered = true;
-                let candidates = this.hand.map(c => c.sortId);
+                let candidates = this.hand.map((c) => c.sortId);
+                /** @type {number[]} */
                 const picked = [];
                 for (let k = 0; k < 2; k++) {
                     if (this.hand.length > k && candidates.length > 0) {
                         const sorted = candidates.slice().sort((a, b) => a - b);
                         const sid = sorted[elementIndex(this.rng, "hook", sorted.length)];
-                        candidates = candidates.filter(s => s !== sid);
+                        candidates = candidates.filter((s) => s !== sid);
                         picked.push(sid);
                     }
                 }
                 if (picked.length > 0) {
+                    /** @type {Card[]} */
                     const hooked = [];
                     for (let i = this.hand.length - 1; i >= 0; i--) {
                         if (picked.indexOf(this.hand[i].sortId) !== -1) {
@@ -958,7 +1236,15 @@ export class BalatroRun {
 
         this.handsLeft -= 1;
         const env = this.jokerEnv(play);
-        const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+        /** @type {JokerOutbox} */
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
         const dollarsRef = { value: this.dollars };
 
         const result = evaluatePlay({
@@ -1020,16 +1306,20 @@ export class BalatroRun {
         return { ok: true, result: this.lastPlay };
     }
 
+    /**
+     * @returns {ActionResult}
+     */
     discardSelectedCards() {
         if (this.state !== "PLAYING") return { ok: false, error: "Wrong state" };
         if (this.discardsLeft <= 0) return { ok: false, error: "No discards left" };
+        /** @type {number[]} */
         const indices = [];
         for (let i = 0; i < this.hand.length; i++) {
             if (this.hand[i].selected) indices.push(i);
         }
         if (indices.length === 0 || indices.length > 5) return { ok: false, error: "Select 1-5 cards" };
         if (this.forcedCard) {
-            const fi = this.hand.findIndex(c => c.sortId === this.forcedCard);
+            const fi = this.hand.findIndex((c) => c.sortId === this.forcedCard);
             if (fi !== -1 && indices.indexOf(fi) === -1) return { ok: false, error: "Forced card must be included" };
         }
         const dCost = (this.challengeRules && this.challengeRules.discardCost) || 0;
@@ -1040,6 +1330,7 @@ export class BalatroRun {
             this.dollars -= dCost;
         }
 
+        /** @type {Card[]} */
         const cards = [];
         for (let i = indices.length - 1; i >= 0; i--) {
             const c = this.hand.splice(indices[i], 1)[0];
@@ -1057,10 +1348,23 @@ export class BalatroRun {
         return { ok: true, discardedCards: cards, earnedDollars };
     }
 
+    /**
+     * @param {readonly Card[]} cards
+     * @param {boolean} hook
+     * @returns {void}
+     */
     discardCardsInternal(cards, hook) {
         const env = this.jokerEnv();
         const mods = this.liveEvalMods();
-        const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+        /** @type {JokerOutbox} */
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
         const dollarsRef = { value: this.dollars };
 
         runPreDiscardHooks(this.jokers, cards, hook, this.hands, mods, env, (sel, m) => {
@@ -1069,10 +1373,15 @@ export class BalatroRun {
         });
 
         let purpleTriggers = 0;
+        /** @type {Card[]} */
         const destroyedNow = [];
         for (let i = 0; i < cards.length; i++) {
             const card = cards[i];
-            if (card.seal === "Purple" && !card.debuff && (this.consumables.length + purpleTriggers) < this.consumableSlots) {
+            if (
+                card.seal === "Purple" &&
+                !card.debuff &&
+                this.consumables.length + purpleTriggers < this.consumableSlots
+            ) {
                 purpleTriggers++;
             }
             const removed = runOnDiscardCardHooks(this.jokers, card, cards, env, out, dollarsRef);
@@ -1094,10 +1403,21 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @returns {void}
+     */
     endRound() {
-        let gameOver = !!(this.activeBlind && (this.chips - this.activeBlind.chips < 0));
+        let gameOver = !!(this.activeBlind && this.chips - this.activeBlind.chips < 0);
         const env = this.jokerEnv();
-        const out = { events: [], dollarBuffer: 0, jokerBuffer: 0, consumableBuffer: 0, sortIdsUsed: 0, playingCardsDelta: 0 };
+        /** @type {JokerOutbox} */
+        const out = {
+            events: [],
+            dollarBuffer: 0,
+            jokerBuffer: 0,
+            consumableBuffer: 0,
+            sortIdsUsed: 0,
+            playingCardsDelta: 0,
+        };
         const saved = runEndOfRoundJokerHooks(this.jokers, this.hands, gameOver, env, out, this.rng);
 
         // Rental & Perishable countdown in the same end_of_round loop before outbox destructions
@@ -1122,6 +1442,7 @@ export class BalatroRun {
 
         this.unusedDiscards += this.discardsLeft;
         const blind = this.activeBlind;
+        if (!blind) return;
         const blindProto = blind.proto;
         const blindDisabled = blind.disabled;
         const defeatedAnte = this.ante;
@@ -1160,7 +1481,7 @@ export class BalatroRun {
                 let blueFired = false;
                 if (!card.debuff) {
                     if (card.enhancement === "m_gold") hDollars = 3;
-                    if (card.seal === "Blue" && (this.consumables.length + planetTriggers) < this.consumableSlots) {
+                    if (card.seal === "Blue" && this.consumables.length + planetTriggers < this.consumableSlots) {
                         planetTriggers++;
                         blueFired = true;
                     }
@@ -1188,13 +1509,16 @@ export class BalatroRun {
         }
 
         // Cashout breakdown
-        const blindDollars = (this.chips >= blind.chips) ? this.blindReward(blindProto) : 0;
-        const handsBonus = (this.handsLeft > 0 && !(this.challengeRules && this.challengeRules.noExtraHandMoney))
-            ? this.handsLeft * this.moneyPerHand
-            : 0;
-        const discardsBonus = (this.discardsLeft > 0 && this.moneyPerDiscard !== 0) ? this.discardsLeft * this.moneyPerDiscard : 0;
+        const blindDollars = this.chips >= blind.chips ? this.blindReward(blindProto) : 0;
+        const handsBonus =
+            this.handsLeft > 0 && !(this.challengeRules && this.challengeRules.noExtraHandMoney)
+                ? this.handsLeft * this.moneyPerHand
+                : 0;
+        const discardsBonus =
+            this.discardsLeft > 0 && this.moneyPerDiscard !== 0 ? this.discardsLeft * this.moneyPerDiscard : 0;
         let investmentDollars = 0;
         if (this.lastBlindBoss) {
+            /** @type {TagInstance[]} */
             const keptTags = [];
             for (let i = 0; i < this.tags.length; i++) {
                 if (this.tags[i].id === "tag_investment") investmentDollars += 25;
@@ -1205,10 +1529,12 @@ export class BalatroRun {
         const anaglyphTag = !!this.deckDef.config.anaglyph && this.lastBlindBoss;
         let interestDollars = 0;
         if (this.dollars >= 5 && !this.noInterest) {
-            interestDollars = this.interestAmount * Math.min(Math.floor(this.dollars / 5), Math.floor(this.interestCap / 5));
+            interestDollars =
+                this.interestAmount * Math.min(Math.floor(this.dollars / 5), Math.floor(this.interestCap / 5));
         }
 
-        const totalCashout = blindDollars + handsBonus + discardsBonus + jokerDollars + investmentDollars + interestDollars;
+        const totalCashout =
+            blindDollars + handsBonus + discardsBonus + jokerDollars + investmentDollars + interestDollars;
         this.pendingCashout = totalCashout;
         this.evalBreakdown = {
             blindProto,
@@ -1226,21 +1552,23 @@ export class BalatroRun {
 
         if (blindProto.id === "bl_manacle" && !blindDisabled) this.handSize += 1;
 
-        [this.deck, this.hand, this.discardPile].forEach(arr => {
+        [this.deck, this.hand, this.discardPile].forEach((arr) => {
             for (let i = 0; i < arr.length; i++) arr[i].debuff = !!arr[i].permaDebuff;
         });
 
         while (this.hand.length > 0) {
             const c = this.hand.shift();
-            c.faceDown = false;
-            c.selected = false;
-            this.discardPile.push(c);
+            if (c) {
+                c.faceDown = false;
+                c.selected = false;
+                this.discardPile.push(c);
+            }
         }
 
         if (blindProto.isBoss) {
             this.ante += 1;
             this.currentVoucher = nextVoucherKey(this, false);
-            [this.deck, this.discardPile].forEach(arr => {
+            [this.deck, this.discardPile].forEach((arr) => {
                 for (let i = 0; i < arr.length; i++) arr[i].playedThisAnte = false;
             });
         }
@@ -1292,6 +1620,9 @@ export class BalatroRun {
         }
     }
 
+    /**
+     * @returns {ActionResult}
+     */
     cashOut() {
         if (this.state !== "ROUND_EVAL") return { ok: false, error: "Wrong state" };
         this.rng.pseudoshuffle(this.deck, "cashout" + this.ante);
@@ -1336,6 +1667,9 @@ export class BalatroRun {
         return { ok: true };
     }
 
+    /**
+     * @returns {ActionResult}
+     */
     enterEndlessMode() {
         if (this.state !== "WON") return { ok: false, error: "Wrong state" };
         this.endless = true;
@@ -1344,20 +1678,78 @@ export class BalatroRun {
         return { ok: true };
     }
 
+    /**
+     * @returns {boolean}
+     */
     canRerollShop() {
-        return this.state === "SHOP" && ((this.dollars - this.bankruptAt) - this.rerollCost >= 0 || this.rerollCost === 0);
+        return (
+            this.state === "SHOP" && (this.dollars - this.bankruptAt - this.rerollCost >= 0 || this.rerollCost === 0)
+        );
     }
 
-    rerollShop() { return rerollShop(this); }
-    buyShopItem(slot, andUse, targets) { return buyShopItem(this, slot, andUse, targets); }
-    redeemVoucher(slot) { return redeemVoucher(this, slot); }
-    buyPack(slot) { return buyPack(this, slot); }
-    pickPackItem(idx, targets) { return pickPackItem(this, idx, targets); }
-    skipPack() { return skipPack(this); }
-    leaveShop() { return leaveShop(this); }
-    sellJoker(idx) { return sellJoker(this, idx); }
-    sellConsumable(idx) { return sellConsumable(this, idx); }
+    /** @returns {ActionResult} */
+    rerollShop() {
+        return rerollShop(this);
+    }
+    /**
+     * @param {number} slot
+     * @param {boolean} [andUse]
+     * @param {readonly number[]} [targets]
+     * @returns {ActionResult}
+     */
+    buyShopItem(slot, andUse, targets) {
+        return buyShopItem(this, slot, andUse, targets);
+    }
+    /**
+     * @param {number} slot
+     * @returns {ActionResult}
+     */
+    redeemVoucher(slot) {
+        return redeemVoucher(this, slot);
+    }
+    /**
+     * @param {number} slot
+     * @returns {ActionResult}
+     */
+    buyPack(slot) {
+        return buyPack(this, slot);
+    }
+    /**
+     * @param {number} idx
+     * @param {readonly number[]} [targets]
+     * @returns {ActionResult}
+     */
+    pickPackItem(idx, targets) {
+        return pickPackItem(this, idx, targets);
+    }
+    /** @returns {ActionResult} */
+    skipPack() {
+        return skipPack(this);
+    }
+    /** @returns {ActionResult} */
+    leaveShop() {
+        return leaveShop(this);
+    }
+    /**
+     * @param {number} idx
+     * @returns {ActionResult}
+     */
+    sellJoker(idx) {
+        return sellJoker(this, idx);
+    }
+    /**
+     * @param {number} idx
+     * @returns {ActionResult}
+     */
+    sellConsumable(idx) {
+        return sellConsumable(this, idx);
+    }
 
+    /**
+     * @param {number} idx
+     * @param {readonly number[]} [targets]
+     * @returns {ActionResult}
+     */
     useConsumable(idx, targets) {
         const c = this.consumables[idx];
         if (!c) return { ok: false, error: "Invalid slot" };
@@ -1374,32 +1766,64 @@ export class BalatroRun {
         return res;
     }
 
+    /**
+     * @param {string} key
+     * @param {readonly number[]} targets
+     * @returns {ActionResult}
+     */
     useConsumableKeyDirect(key, targets) {
         return useConsumableKey(this, key, targets, {
             jokerSellValue: (j) => jokerSellCost(j, this.discountPercent),
             addConsumable: (k) => this.addConsumable(k),
             createConsumableKey: (set, app, s) => createConsumableKey(this, set, app, s),
             createJoker: (r, leg, app, area) => createJokerForRun(this, r, leg, app, area),
-            addJoker: (j) => { this.addJoker(j); if (j && j.id) this.emitEvent("discover", { key: j.id, kind: "Joker" }); },
-            addCopiedJoker: (j) => { this.addCopiedJoker(j); if (j && j.id) this.emitEvent("discover", { key: j.id, kind: "Joker" }); },
+            addJoker: (j) => {
+                this.addJoker(j);
+                if (j && j.id) this.emitEvent("discover", { key: j.id, kind: "Joker" });
+            },
+            addCopiedJoker: (j) => {
+                this.addCopiedJoker(j);
+                if (j && j.id) this.emitEvent("discover", { key: j.id, kind: "Joker" });
+            },
             removeJokerAt: (i) => this.removeJokerAt(i),
             addUsed: (k) => this.addUsed(k),
             resolveEffective: (i) => resolveEffectiveJoker(this.jokers, i),
         });
     }
 
-    getShopItemCost(item) { return shopItemCost(this, item); }
-    getVoucherCost(key) { return voucherCost(this, key); }
-    getPackCost(offer) { return packCost(this, offer); }
-    getJokerSellValue(j) { return jokerSellCost(j, this.discountPercent); }
-    getConsumableSellValue(c) { return consumableSellValue(this, c); }
-}
-
-function cardFrontFromIndexSafe(idx) {
-    const SUITS_PROTO = ["Clubs", "Diamonds", "Hearts", "Spades"];
-    const RANKS_PROTO = [2, 3, 4, 5, 6, 7, 8, 9, 14, 11, 13, 12, 10];
-    return {
-        suit: SUITS_PROTO[Math.floor(idx / 13)],
-        rank: RANKS_PROTO[idx % 13],
-    };
+    /**
+     * @param {ShopItemOffer} item
+     * @returns {number}
+     */
+    getShopItemCost(item) {
+        return shopItemCost(this, item);
+    }
+    /**
+     * @param {string} key
+     * @returns {number}
+     */
+    getVoucherCost(key) {
+        return voucherCost(this, key);
+    }
+    /**
+     * @param {PackOffer} offer
+     * @returns {number}
+     */
+    getPackCost(offer) {
+        return packCost(this, offer);
+    }
+    /**
+     * @param {JokerInstance} j
+     * @returns {number}
+     */
+    getJokerSellValue(j) {
+        return jokerSellCost(j, this.discountPercent);
+    }
+    /**
+     * @param {ConsumableInstance} c
+     * @returns {number}
+     */
+    getConsumableSellValue(c) {
+        return consumableSellValue(this, c);
+    }
 }

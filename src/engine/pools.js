@@ -12,10 +12,29 @@ import {
     CONSUMABLE_BY_ID,
 } from "./items_data.js";
 
+/** @typedef {import("./contracts.js").BoosterDef} BoosterDef */
+/** @typedef {import("./contracts.js").HandType} HandType */
+/** @typedef {import("./contracts.js").JokerEdition} JokerEdition */
+/** @typedef {import("./contracts.js").PoolSpec} PoolSpec */
+/** @typedef {import("./contracts.js").RngState} RngState */
+/** @typedef {import("./contracts.js").BalatroRun} BalatroRun */
+
+/**
+ * @param {RngState} rng
+ * @param {string} key
+ * @param {number} len
+ * @returns {number}
+ */
 export function elementIndex(rng, key, len) {
     return rng.randomRange(key, 1, len) - 1;
 }
 
+/**
+ * @param {RngState} rng
+ * @param {readonly string[]} pool
+ * @param {string} poolKey
+ * @returns {string}
+ */
 export function poolDraw(rng, pool, poolKey) {
     let center = pool[elementIndex(rng, poolKey, pool.length)];
     let it = 1;
@@ -26,6 +45,15 @@ export function poolDraw(rng, pool, poolKey) {
     return center;
 }
 
+/**
+ * @param {RngState} rng
+ * @param {string} key
+ * @param {number} mod
+ * @param {boolean} noNeg
+ * @param {boolean} guaranteed
+ * @param {number} editionRate
+ * @returns {JokerEdition | null}
+ */
 export function pollEdition(rng, key, mod, noNeg, guaranteed, editionRate) {
     const poll = rng.random(key);
     const rate = editionRate || 1.0;
@@ -44,8 +72,16 @@ export function pollEdition(rng, key, mod, noNeg, guaranteed, editionRate) {
     return null;
 }
 
+/**
+ * @param {RngState} rng
+ * @param {string} key
+ * @param {number} ante
+ * @param {Record<string, boolean> | null | undefined} bannedKeys
+ * @returns {BoosterDef}
+ */
 export function getPackRoll(rng, key, ante, bannedKeys) {
     let cume = 0.0;
+    /** @type {BoosterDef[]} */
     const eligible = [];
     for (let i = 0; i < BOOSTER_DEFS.length; i++) {
         const b = BOOSTER_DEFS[i];
@@ -64,6 +100,11 @@ export function getPackRoll(rng, key, ante, bannedKeys) {
     return eligible[eligible.length - 1];
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} gate
+ * @returns {boolean}
+ */
 function hasEnhancementInRun(run, gate) {
     const lists = [run.deck, run.hand, run.discardPile];
     for (let a = 0; a < lists.length; a++) {
@@ -75,17 +116,34 @@ function hasEnhancementInRun(run, gate) {
     return false;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @param {boolean} showman
+ * @returns {boolean}
+ */
 function isUsed(run, key, showman) {
     return !showman && (run.usedKeys[key] || 0) > 0;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {PoolSpec} spec
+ * @returns {{ pool: string[], poolKey: string }}
+ */
 export function getCurrentPool(run, spec) {
+    /** @type {string[]} */
     const pool = [];
     let poolSize = 0;
     const showman = !!run.showmanOwned();
     const banned = run.bannedKeys || null;
     const unlocked = run.unlockedKeys || null;
 
+    /**
+     * @param {string} key
+     * @param {boolean} add
+     * @returns {void}
+     */
     function push(key, add) {
         if (add) {
             pool.push(key);
@@ -105,9 +163,10 @@ export function getCurrentPool(run, spec) {
         if (legendary) {
             r = 4;
         } else {
-            const poll = (spec.rarity !== null && spec.rarity !== undefined)
-                ? spec.rarity
-                : run.rng.random("rarity" + run.ante + (spec.append || ""));
+            const poll =
+                spec.rarity !== null && spec.rarity !== undefined
+                    ? spec.rarity
+                    : run.rng.random("rarity" + run.ante + (spec.append || ""));
             if (poll > 0.95) r = 3;
             else if (poll > 0.7) r = 2;
             else r = 1;
@@ -125,11 +184,11 @@ export function getCurrentPool(run, spec) {
             if (m.yesPoolFlag && !run.poolFlags[m.yesPoolFlag]) add = false;
             push(m.id, add);
         }
-        const app = legendary ? "" : (spec.append || "");
+        const app = legendary ? "" : spec.append || "";
         poolKey = "Joker" + r + app;
         fallback = "j_joker";
     } else if (spec.type === "Consumable") {
-        const set = spec.set;
+        const set = spec.set || "Tarot";
         if (set === "Tarot") {
             for (let i = 0; i < TAROT_DEFS.length; i++) {
                 const id = TAROT_DEFS[i].id;
@@ -140,7 +199,7 @@ export function getCurrentPool(run, spec) {
             for (let i = 0; i < PLANET_DEFS.length; i++) {
                 const m = PLANET_DEFS[i];
                 let add = (!banned || !banned[m.id]) && !isUsed(run, m.id, showman);
-                if (add && m.softlock) {
+                if (add && m.softlock && m.handType) {
                     const row = run.hands[m.handType];
                     add = !!(row && row.played > 0);
                 }
@@ -156,7 +215,7 @@ export function getCurrentPool(run, spec) {
         }
         poolKey = set + (spec.append || "");
     } else if (spec.type === "Voucher") {
-        const shopVouchers = (run.shop && run.shop.vouchers) ? run.shop.vouchers.map(v => v.id) : [];
+        const shopVouchers = run.shop && run.shop.vouchers ? run.shop.vouchers.map((v) => v.id) : [];
         for (let i = 0; i < VOUCHER_DEFS.length; i++) {
             const m = VOUCHER_DEFS[i];
             let add = !isUsed(run, m.id, showman) && !run.usedVouchers[m.id];
@@ -189,15 +248,24 @@ export function getCurrentPool(run, spec) {
     }
 
     const finalPool = poolSize === 0 ? [fallback] : pool;
-    const finalKey = legendary ? poolKey : (poolKey + run.ante);
+    const finalKey = legendary ? poolKey : poolKey + run.ante;
     return { pool: finalPool, poolKey: finalKey };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {PoolSpec} spec
+ * @returns {string}
+ */
 export function rollFromPool(run, spec) {
     const { pool, poolKey } = getCurrentPool(run, spec);
     return poolDraw(run.rng, pool, poolKey);
 }
 
+/**
+ * @param {HandType} handType
+ * @returns {string}
+ */
 export function planetForHand(handType) {
     for (let i = 0; i < PLANET_DEFS.length; i++) {
         if (PLANET_DEFS[i].handType === handType) return PLANET_DEFS[i].id;
@@ -205,6 +273,10 @@ export function planetForHand(handType) {
     return "c_pluto";
 }
 
+/**
+ * @param {string} key
+ * @returns {HandType | null}
+ */
 export function handForPlanet(key) {
     const m = CONSUMABLE_BY_ID[key];
     return m && m.handType ? m.handType : null;

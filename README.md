@@ -1,80 +1,86 @@
 # Balatro PS2
 
-An unofficial native PlayStation 2 reimplementation of **Balatro**, built on top of the [AthenaEnv](https://github.com/DanielSant0s/AthenaEnv) runtime for the Emotion Engine (MIPS R5900), Graphics Synthesizer (GS), and SPU2 hardware.
+An English-first PlayStation 2 reimplementation of **Balatro**, built on top of the [AthenaEnv](https://github.com/DanielSant0s/AthenaEnv) runtime for the Emotion Engine (MIPS R5900), Graphics Synthesizer (GS), and SPU2 hardware.
+
+This repository is an actively maintained fork of [BruxinCore/Balatro-PS2](https://github.com/BruxinCore/Balatro-PS2), modernized with:
+- Real **PS2 Memory Card** saves (`mc0:/BALATRO/save.json`) with 3 profiles, vanilla locks, Completionist+ (`0–120`) and Completionist++ (`0–1200`) stake tracking & stickers, and all **20 Challenge Runs**.
+- **8-bit paletted `GS_PSM_T8` texture atlases** (`2.22 MB` total VRAM) and texture-batched Shop/Pack drawing to eliminate GS VRAM eviction flicker.
+- Standard PS2 boot serial (`BLTR_001.00`), optional PS2 disc logo injection via [`uppercut-ps2-disc-logo`](https://kits.uppercut-labs.com/game-kit/), single-ELF disc layout (saving `5.46 MB` per ISO), and verified **High Contrast** mode, crisp `36x48` seals/enhancements, editions, stickers, and a 3-column Per-Rank (`A..2`) View Deck.
+- **English-only** codebase with native **real-CRT** output (fake scanline filters removed).
+- Public [Uppercut Labs Kits](https://kits.uppercut-labs.com) tooling across ISO verification (`uppercut-iso9660`), safe subprocess orchestration (`uppercut-subprocess-runner`), indexed pixel sheets (`uppercut-pixel-art-sheets`), scratch runs (`uppercut-scratch-runs`), PCSX2 probing (`uppercut-pcsx2-pine`), static serving (`@uppercut-labs/static-file-server`), and browser QA (`@uppercut-labs/browser-qa-harness`).
 
 > **Legal Notice (Bring Your Own Game):**
-> This repository contains **zero** copyrighted assets, textures, audio files, fonts, or proprietary Lua source code from *Balatro*. To generate a bootable `Balatro_PS2.iso` disc image, you must own a legal PC copy of *Balatro* (Steam). This project is non-commercial and is not affiliated with, endorsed by, or connected to LocalThunk or Playstack.
+> This repository contains **zero** copyrighted assets, textures, audio files, fonts, Sony boot logos, or proprietary Lua source code from *Balatro*. To generate a bootable `Balatro_PS2.iso` disc image, you must supply your own legal PC copy of *Balatro* (`Balatro.exe` / `Balatro.love`). This project is non-commercial and is not affiliated with LocalThunk or Playstack.
 
 ---
 
 ## Web ISO Builder (No Python or FFmpeg Required)
 
-Generate your bootable **`Balatro_PS2.iso`** directly in your browser in under 15 seconds - 100% locally on your device, with zero server uploads and zero software installation:
+Generate your bootable **`Balatro_PS2.iso`** directly in your browser — 100% locally on your device, with zero server uploads:
 
-### **[Open Web ISO Builder → https://bruxincore.github.io/Balatro-PS2/](https://bruxincore.github.io/Balatro-PS2/)**
-
-1. Open **[https://bruxincore.github.io/Balatro-PS2/](https://bruxincore.github.io/Balatro-PS2/)** in any modern browser.
+1. Serve the repository root locally (`npm run serve:web`) or open the published GitHub Pages site.
 2. Drag and drop your legal **`Balatro.exe`** from Steam (`C:\Program Files (x86)\Steam\steamapps\common\Balatro\Balatro.exe`) or `Balatro.love`.
-3. Your browser extracts the LÖVE archive in memory, builds the GS VRAM texture atlases via Canvas, encodes the `.ogg` audio into PlayStation 2 SPU2 ADPCM (`.adp`) via WebAudio, and masters a bootable **`Balatro_PS2.iso`** (ISO-9660 + RockRidge + Joliet) ready for **PCSX2** or **Open PS2 Loader (OPL)**.
-
----
-
-## Gerador de ISO no Navegador (Português - PT-BR)
-
-Você **não precisa instalar Python nem FFmpeg**. Gere sua **`Balatro_PS2.iso`** direto pelo navegador em poucos segundos, 100% localmente no seu computador:
-
-### **[Abrir Gerador de ISO Web → https://bruxincore.github.io/Balatro-PS2/](https://bruxincore.github.io/Balatro-PS2/)**
-
-1. Acesse **[https://bruxincore.github.io/Balatro-PS2/](https://bruxincore.github.io/Balatro-PS2/)**.
-2. Arraste e solte o seu arquivo **`Balatro.exe`** original da Steam (`C:\Program Files (x86)\Steam\steamapps\common\Balatro\Balatro.exe`) na carta central da mesa.
-3. O navegador converte automaticamente as texturas para a VRAM do PS2, recodifica os áudios para SPU2 ADPCM (`.adp`) e baixa a sua **`Balatro_PS2.iso`** pronta para jogar no **PCSX2** ou no **PlayStation 2 real (via OPL)**.
+3. Your browser extracts the LÖVE archive in memory, builds 8-bit paletted `GS_PSM_T8` texture atlases via Canvas, encodes `.ogg` audio into PlayStation 2 SPU2 ADPCM (`.adp`) via WebAudio, and downloads a bootable **`Balatro_PS2.iso`** ready for **PCSX2** (`BLTR-00100`) or **Open PS2 Loader (OPL)** on hardware.
 
 ---
 
 ## Technical Overview
 
-The PlayStation 2 has 32 MB of main RAM, 4 MB of embedded GS eDRAM (VRAM), and 2 MB of SPU2 audio RAM, without support for LÖVE2D or GLSL fragment shaders. Rather than attempting to run desktop LÖVE2D on MIPS, **Balatro PS2** reimplements the game loop, scoring pipeline, UI layout, and asset format specifically for PS2 hardware constraints:
-
-- **Target Resolution & Framerate:** 640x448 NTSC at a locked 60 FPS on PCSX2 and retail PlayStation 2 hardware (OPL / ESR / ODE).
-- **Graphics Synthesizer (GS) VRAM Packing:**
-  - Playing card faces are split across two 7x4 crisp-corner atlases (`deck_0.png`, `deck_1.png`) at `50x68` per card, preserving pixel-exact corner rank/suit indices while baking deck backs into unused atlas cells to eliminate mid-frame texture cache thrashing.
-  - All 150 Jokers are repacked into a single `15x10` page (`510x500`) using bilinear downsampling with unsharp masking to fit inside a single `512x512` GS VRAM buffer.
-  - Blind tokens and poker chips are downsampled from the 2x source sheets using Lanczos resampling (`44x44` per cell).
-  - The GLSL background vortex shader (`background.fs`) is pre-evaluated across four color quadrants into a `256x256` bilinear-filtered texture (`bg_swirl.png`) and animated via 3-pass hardware-blended Lissajous UV orbits.
-- **SPU2 Hardware ADPCM Audio:**
-  - Converts `.ogg` sound effects and music tracks from the PC archive into native PlayStation 2 4-bit SPU2 ADPCM (`.adp`) streams with hardware loop flags (`0x06` loop-start / `0x03` loop-end) and zero-crossing crossfades.
-- **Gameplay & Content:**
-  - 150 Jokers, 22 Tarot cards, 12 Planet cards, 16 Spectral cards, 32 Vouchers, 15 Decks, 30 Blinds (Small, Big, and 28 Boss/Showdown Blinds), Card Enhancements (Bonus, Mult, Wild, Glass, Steel, Stone, Gold, Lucky), Editions (Foil, Holographic, Polychrome, Negative), and Seals.
-  - Bilingual localization (**Português (PT-BR)** and **English (EN-US)**) parsed directly from the user's PC game archive at build time and toggleable in-game.
+- **Target Resolution & Output:** `640x448` NTSC at 60 FPS for real CRT monitors/TVs and PCSX2.
+- **GS VRAM Packing (`2.22 MB` total):** All 15 generated atlases use 8-bit indexed `GS_PSM_T8` PNGs with preserved Glass alpha (`36x48` card enhancements/seals/editions, `15x10` Jokers sheet, `256x256` baked `background.fs` swirl texture).
+- **SPU2 Audio:** Encodes `.ogg` SFX and music tracks to 4-bit SPU2 ADPCM (`.adp`) with hardware loop flags.
+- **Complete Progression & Gameplay:** 150 Jokers, 22 Tarots, 12 Planets, 18 Spectrals, 32 Vouchers, 15 Decks, 8 Stakes, 20 Challenges, 30 Blinds, Enhancements, Editions, Seals, and Stickers.
 
 ---
 
 ## Controls (DualShock 2)
 
-| Button | Gameplay (Hand / Table) | Jokers / Consumables Tray (`L1`/`R1`) | Jimbo's Shop |
+| Button | Gameplay (Hand / Table) | Top Trays (`Jokers` / `Consumables`) | Shop |
 | :--- | :--- | :--- | :--- |
-| **D-Pad / Left Stick** | Navigate cards in hand | Select Joker or Consumable | Navigate shop items |
-| **Cross (`X`)** | Select / Deselect card (up to 5) | Reorder Joker / Use Consumable | Buy selected item / Open Pack |
-| **Square** | Play selected hand | Play selected hand | Reroll shop items |
-| **Circle (`O`)** | Discard selected cards | Sell selected Joker / Consumable | Sell (when tray focused) / Back |
-| **Triangle** | Toggle hand sort (Rank / Suit) | Toggle hand sort (Rank / Suit) | Advance to next Blind |
-| **L1 / R1** | Cycle focus: Hand / Jokers / Consumables | Cycle focus: Hand / Jokers / Consumables | Cycle focus: Shop / Jokers / Consumables |
-| **L2** | Reorder focused card in hand | - | - |
-| **R2** | Open Run Info / Poker Hands table | Open Run Info / Poker Hands table | Open Run Info / Poker Hands table |
-| **Start** | Pause Menu (Language, Speed, CRT, Audio) | Pause Menu | Pause Menu |
+| **D-Pad / Left Stick** | Navigate hand cards | Navigate Jokers / Consumables | 2D Shop navigation |
+| **Cross (`X`)** | Select / Deselect card | Use Consumable (`R1` on Table) | Buy item / Redeem Voucher / Open Pack |
+| **Square** | Play selected hand | - | Reroll Shop (`$5`) |
+| **Triangle** | Discard selected cards (animated) | - | Advance to Next Round |
+| **Circle (`O`)** | Clear selection | Return to Hand | Return to Shelf |
+| **L1 / R1** | Sort by Rank (`L1`) / Suit (`R1`) | Sell (`L1`) / Use (`R1`) | Buy & Use (`L1` on Shop consumable) |
+| **L2** | Toggle card reorder mode | Toggle Joker reorder mode | Toggle Joker reorder mode |
+| **R2** | View Deck (`Ranks A..2`, `Remaining` / `Full Deck`) | View Deck | View Deck |
+| **Select** | Run Info (Poker Hands, Blinds, Vouchers, Stakes) | Run Info | Run Info |
+| **Start** | Pause Menu (Speed, High Contrast, Stickers, Audio) | Pause Menu | Pause Menu |
 
 ---
 
-## Alternative: Local CLI Build (Python + FFmpeg)
-
-If you prefer building offline via command line:
+## Local CLI Build (Python + FFmpeg)
 
 ```bash
 pip install -r requirements.txt
 python tools/build_iso.py "/path/to/Steam/steamapps/common/Balatro/Balatro.exe"
 ```
 
-Or on Windows, double-click **`Build_Balatro_PS2.bat`**.
+Optional retail PS2 disc logo injection on hardware discs you build locally (never committed):
+
+```bash
+python tools/build_iso.py --inject-logo --logo-path /path/to/ntsc-u.raw "/path/to/Balatro.exe"
+```
+
+On Windows, you can also run **`Build_Balatro_PS2.bat`**.
+
+---
+
+## Development & Verification
+
+```bash
+npm install
+pip install -r requirements.txt
+
+npm run bundle          # Bundle src/ modular ESM -> src/main.js
+npm run check           # Prettier + tsc checkJs + ESLint + Node tests
+npm run test:web        # Headless Chromium audit via @uppercut-labs/browser-qa-harness
+
+python -m ruff check tools tests/python
+python -m mypy tools tests/python
+python -m pytest tests/python
+```
 
 ---
 
@@ -82,29 +88,34 @@ Or on Windows, double-click **`Build_Balatro_PS2.bat`**.
 
 ```text
 Balatro-PS2/
-├── index.html              # Zero-setup Web ISO Builder (GitHub Pages)
-├── web/
-│   ├── styles.css          # Balatro Design System stylesheet
-│   ├── iso9660.js          # Pure-JS ISO-9660 + RockRidge + Joliet disc masterer
-│   ├── builder.js          # In-browser LÖVE extractor, GS atlas packer & SPU2 ADPCM encoder
-│   └── app.js              # WebGL background.fs shader & interactive UI controller
-├── Build_Balatro_PS2.bat   # Offline Windows CLI ISO builder
-├── requirements.txt        # Offline Python build dependencies
-├── runtime/
-│   ├── athena.elf          # AthenaEnv PS2 MIPS R5900 runtime binary (MIT)
-│   ├── athena.ini          # Runtime boot configuration
-│   ├── SYSTEM.CNF          # PlayStation 2 disc boot descriptor
-│   └── pads_sheet.png      # DualShock 2 button glyph atlas
+├── index.html                  # Zero-setup Web ISO Builder UI
+├── web/                        # WebGL background, Canvas T8 atlas builder, ISO-9660 writer
 ├── src/
-│   └── main.js             # Balatro PS2 engine, UI renderer, and scoring logic
-└── tools/
-    └── build_iso.py        # Offline Python asset extractor & ISO masterer
+│   ├── entry.js                # AthenaEnv boot loop, MC0/MC1 save restore, input stepping
+│   ├── engine/                 # Pure JS simulation (RNG, cards, handeval, scoring, jokers, shop, challenges, profile)
+│   ├── ui/                     # GS renderer, menus, screens, modals, animations
+│   └── main.js                 # Generated single-file QuickJS bundle (built by scripts/bundle.mjs)
+├── scripts/
+│   ├── bundle.mjs              # Modular ESM -> QuickJS single-file bundler
+│   └── serve-web.mjs           # Local static server (@uppercut-labs/static-file-server)
+├── tools/
+│   ├── build_iso.py            # Offline Python BYOG builder + uppercut-iso9660/disc-logo/pixel-art-sheets
+│   └── qa_pcsx2.py             # PCSX2 PINE/contact-sheet helper (uppercut-pcsx2-pine, uppercut-contact-sheet)
+├── runtime/
+│   ├── SYSTEM.CNF              # PS2 boot descriptor (BOOT2 = cdrom0:\BLTR_001.00;1)
+│   ├── athena.elf              # AthenaEnv PS2 MIPS R5900 runtime binary (MIT)
+│   ├── athena.ini              # Runtime boot configuration
+│   └── pads_sheet.png          # DualShock 2 button glyph atlas
+└── tests/
+    ├── *.test.mjs              # Engine, combination, UI smoke & web QA tests (node:test)
+    └── python/                 # Builder, ISO parity & disc logo tests (pytest)
 ```
 
 ---
 
 ## Credits & Acknowledgments
 
-- **Balatro** - Created by [LocalThunk](https://localthunk.com/) and published by [Playstack](https://www.playstack.com/). Support the official release on [Steam](https://store.steampowered.com/app/2379780/Balatro/).
-- **AthenaEnv** - PlayStation 2 JavaScript runtime environment by [Daniel Santos (DanielSant0s)](https://github.com/DanielSant0s/AthenaEnv) and the ps2dev community.
-- **PlayStation 2 Port & Engine** - Developed by [BruxinCore](https://github.com/BruxinCore).
+- **Balatro** - Created by [LocalThunk](https://localthunk.com/) and published by [Playstack](https://www.playstack.com/).
+- **AthenaEnv** - PlayStation 2 JavaScript runtime by [Daniel Santos (DanielSant0s)](https://github.com/DanielSant0s/AthenaEnv) and the ps2dev community.
+- **Upstream Base** - Originally ported by [BruxinCore](https://github.com/BruxinCore/Balatro-PS2).
+- **Kits Tooling** - Built with [Uppercut Labs Kits](https://kits.uppercut-labs.com).

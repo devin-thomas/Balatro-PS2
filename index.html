@@ -1,324 +1,439 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Balatro PS2 - Criador Oficial de ISO (PlayStation 2 Port)</title>
-    <meta name="description" content="Gere sua ISO de Balatro para PlayStation 2 (PCSX2 e OPL) diretamente no navegador a partir do seu Balatro.exe original da Steam.">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./web/styles.css">
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Balatro PS2 - Web ISO Builder (PlayStation 2 Port)</title>
+    <meta
+      name="description"
+      content="Build your bootable Balatro PlayStation 2 ISO (PCSX2 and OPL) directly in your browser from your legal Steam Balatro.exe."
+    />
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@500;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./web/styles.css" />
     <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
     <script type="module" src="./web/app.js"></script>
-</head>
-<body>
+  </head>
+  <body>
     <canvas id="bg-canvas" aria-hidden="true"></canvas>
-    <div id="crt-overlay" class="crt-overlay" aria-hidden="true"></div>
 
     <div class="app-shell">
-        <aside class="hud-column" aria-label="Painel Lateral estilo Balatro">
-            <div class="hud-blind-panel" id="hud-blind-panel">
-                <div class="hud-blind-header" id="hud-blind-header">
-                    <span id="hud-blind-title" data-i18n="blindTitle">PlayStation 2 Edition</span>
-                </div>
-                <div class="hud-blind-body">
-                    <div class="blind-chip-token" aria-hidden="true">
-                        <span>PS2<br>PORT</span>
-                    </div>
-                    <div class="hud-blind-well">
-                        <span class="well-caption" data-i18n="targetCaption">Resolução &amp; Alvo</span>
-                        <div class="well-target-row">
-                            <span class="poker-chip-dot" aria-hidden="true"></span>
-                            <strong class="target-score-text">640x448</strong>
-                        </div>
-                        <span class="well-reward" data-i18n="rewardCaption">para rodar a 60 FPS $$$</span>
-                    </div>
-                </div>
+      <aside class="hud-column" aria-label="Balatro-style Side HUD">
+        <div class="hud-blind-panel" id="hud-blind-panel">
+          <div class="hud-blind-header" id="hud-blind-header">
+            <span id="hud-blind-title">PlayStation 2 Edition</span>
+          </div>
+          <div class="hud-blind-body">
+            <div class="blind-chip-token" aria-hidden="true">
+              <span>PS2<br />PORT</span>
+            </div>
+            <div class="hud-blind-well">
+              <span class="well-caption">Resolution &amp; Target</span>
+              <div class="well-target-row">
+                <span class="poker-chip-dot" aria-hidden="true"></span>
+                <strong class="target-score-text">640x448</strong>
+              </div>
+              <span class="well-reward">locked at 60 FPS $$$</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-round-score">
+          <div class="round-score-label">
+            <span>Output</span>
+            <span>ISO Size</span>
+          </div>
+          <div class="round-score-well">
+            <span class="poker-chip-dot" aria-hidden="true"></span>
+            <strong id="hud-iso-size">7.8 MB</strong>
+          </div>
+        </div>
+
+        <div class="hud-hand-box">
+          <div class="hand-title-row">
+            <span class="hand-name" id="hud-status-hand">Ready on Table</span>
+            <span class="hand-level" id="hud-status-lvl">lvl.1</span>
+          </div>
+          <div class="chips-mult-row">
+            <div class="score-pill chips-pill">
+              <span class="pill-sub">GS VRAM</span>
+              <strong id="hud-chips-val">4MB</strong>
+            </div>
+            <span class="mult-x" aria-hidden="true">X</span>
+            <div class="score-pill mult-pill">
+              <span class="pill-sub">FPS</span>
+              <strong id="hud-mult-val">60</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-bottom-grid">
+          <div class="hud-side-buttons">
+            <button
+              type="button"
+              class="hud-tall-btn btn-opt-orange"
+              id="btn-toggle-theme"
+              aria-label="Toggle table theme between Felt and Boss"
+            >
+              <span>Table</span>
+              <strong id="theme-indicator">Felt</strong>
+              <span class="pad-badge">START</span>
+            </button>
+          </div>
+
+          <div class="hud-counters-col">
+            <div class="hud-stat-pair">
+              <div class="hud-stat-box">
+                <span class="stat-label">Jokers</span>
+                <div class="stat-well stat-blue">150</div>
+              </div>
+              <div class="hud-stat-box">
+                <span class="stat-label">Decks</span>
+                <div class="stat-well stat-red">15</div>
+              </div>
             </div>
 
-            <div class="hud-round-score">
-                <div class="round-score-label">
-                    <span data-i18n="isoSizeLine1">Tamanho</span>
-                    <span data-i18n="isoSizeLine2">da ISO</span>
-                </div>
-                <div class="round-score-well">
-                    <span class="poker-chip-dot" aria-hidden="true"></span>
-                    <strong id="hud-iso-size">13.3 MB</strong>
-                </div>
+            <div class="hud-money-box">
+              <div class="money-well" id="hud-money-text">100% BYOG</div>
             </div>
 
-            <div class="hud-hand-box">
-                <div class="hand-title-row">
-                    <span class="hand-name" id="hud-status-hand" data-i18n="statusReady">Pronto na Mesa</span>
-                    <span class="hand-level" id="hud-status-lvl">nv.1</span>
-                </div>
-                <div class="chips-mult-row">
-                    <div class="score-pill chips-pill">
-                        <span class="pill-sub" data-i18n="chipsLabel">VRAM GS</span>
-                        <strong id="hud-chips-val">4MB</strong>
-                    </div>
-                    <span class="mult-x" aria-hidden="true">X</span>
-                    <div class="score-pill mult-pill">
-                        <span class="pill-sub" data-i18n="multLabel">TAXA</span>
-                        <strong id="hud-mult-val">60</strong>
-                    </div>
-                </div>
+            <div class="hud-stat-pair">
+              <div class="hud-stat-box">
+                <span class="stat-label">Ante</span>
+                <div class="stat-well stat-orange">8/8</div>
+              </div>
+              <div class="hud-stat-box">
+                <span class="stat-label">Build</span>
+                <div class="stat-well stat-orange">v1.0</div>
+              </div>
             </div>
+          </div>
+        </div>
+      </aside>
 
-            <div class="hud-bottom-grid">
-                <div class="hud-side-buttons">
-                    <button type="button" class="hud-tall-btn btn-info-red" id="btn-toggle-lang" aria-label="Alternar idioma PT-BR ou EN-US">
-                        <span data-i18n="langBtnTop">Idioma</span>
-                        <strong id="lang-indicator">PT-BR</strong>
-                        <span class="pad-badge">SELECT</span>
-                    </button>
-                    <button type="button" class="hud-tall-btn btn-opt-orange" id="btn-toggle-theme" aria-label="Alternar tema da mesa e filtro CRT">
-                        <span data-i18n="themeBtnTop">Mesa</span>
-                        <strong id="theme-indicator" data-i18n="themeFelt">Verde</strong>
-                        <span class="pad-badge">START</span>
-                    </button>
+      <main class="table-surface">
+        <section class="top-trays-row" aria-label="Technical Specs and Links">
+          <div class="felt-tray jokers-tray">
+            <div class="tray-cards-row">
+              <article class="spec-card" tabindex="0">
+                <div class="spec-card-inner">
+                  <span class="spec-tag tag-blue">GS VRAM</span>
+                  <strong class="spec-title">HD Atlas</strong>
+                  <span class="spec-sub">512x512 Unsharp</span>
                 </div>
-
-                <div class="hud-counters-col">
-                    <div class="hud-stat-pair">
-                        <div class="hud-stat-box">
-                            <span class="stat-label" data-i18n="jokersStat">Curingas</span>
-                            <div class="stat-well stat-blue">150</div>
-                        </div>
-                        <div class="hud-stat-box">
-                            <span class="stat-label" data-i18n="decksStat">Baralhos</span>
-                            <div class="stat-well stat-red">15</div>
-                        </div>
-                    </div>
-
-                    <div class="hud-money-box">
-                        <div class="money-well" id="hud-money-text">100% BYOG</div>
-                    </div>
-
-                    <div class="hud-stat-pair">
-                        <div class="hud-stat-box">
-                            <span class="stat-label" data-i18n="anteStat">Aposta</span>
-                            <div class="stat-well stat-orange">8/8</div>
-                        </div>
-                        <div class="hud-stat-box">
-                            <span class="stat-label" data-i18n="verStat">Build</span>
-                            <div class="stat-well stat-orange">v1.0</div>
-                        </div>
-                    </div>
+                <div class="card-tooltip" role="tooltip">
+                  <strong>34x50 Jokers &amp; 50x68 Cards</strong>
+                  <p>
+                    Repacks all 150 Jokers into a 15x10 unsharp-masked sheet fitting inside a single 512x512 GS VRAM
+                    buffer.
+                  </p>
                 </div>
+              </article>
+
+              <article class="spec-card" tabindex="0">
+                <div class="spec-card-inner">
+                  <span class="spec-tag tag-red">SPU2 ADPCM</span>
+                  <strong class="spec-title">SPU2 .ADP</strong>
+                  <span class="spec-sub">Hardware Loop</span>
+                </div>
+                <div class="card-tooltip" role="tooltip">
+                  <strong>4-bit SPU2 Hardware ADPCM</strong>
+                  <p>
+                    Decodes .ogg audio in your browser via WebAudio and encodes native PS2 SPU2 ADPCM hardware streams.
+                  </p>
+                </div>
+              </article>
+
+              <article class="spec-card" tabindex="0">
+                <div class="spec-card-inner">
+                  <span class="spec-tag tag-gold">MIPS R5900</span>
+                  <strong class="spec-title">60 FPS</strong>
+                  <span class="spec-sub">AthenaEnv Core</span>
+                </div>
+                <div class="card-tooltip" role="tooltip">
+                  <strong>PCSX2 &amp; Retail PS2 (OPL)</strong>
+                  <p>
+                    Custom PlayStation 2 engine built for the MIPS R5900 Emotion Engine at a locked 60 frames per
+                    second.
+                  </p>
+                </div>
+              </article>
+
+              <article class="spec-card" tabindex="0">
+                <div class="spec-card-inner">
+                  <span class="spec-tag tag-green">LEGAL BYOG</span>
+                  <strong class="spec-title">Zero Risk</strong>
+                  <span class="spec-sub">100% Local</span>
+                </div>
+                <div class="card-tooltip" role="tooltip">
+                  <strong>100% Client-Side Browser Build</strong>
+                  <p>
+                    Zero proprietary assets are hosted or uploaded. Your ISO is mastered locally inside your browser
+                    RAM.
+                  </p>
+                </div>
+              </article>
             </div>
-        </aside>
+            <div class="tray-counter">4/5</div>
+          </div>
 
-        <main class="table-surface">
-            <section class="top-trays-row" aria-label="Especificações Técnicas e Links">
-                <div class="felt-tray jokers-tray">
-                    <div class="tray-cards-row">
-                        <article class="spec-card" tabindex="0">
-                            <div class="spec-card-inner">
-                                <span class="spec-tag tag-blue">GS VRAM</span>
-                                <strong class="spec-title" data-i18n="card1Title">Atlas HD</strong>
-                                <span class="spec-sub">512x512 Unsharp</span>
-                            </div>
-                            <div class="card-tooltip" role="tooltip">
-                                <strong data-i18n="card1TipTitle">Curingas 34x50 &amp; Cartas 50x68</strong>
-                                <p data-i18n="card1TipBody">Reempacota os 150 Curingas em grade 15x10 com filtro UnsharpMask para caber nos 4 MB de VRAM do PS2.</p>
-                            </div>
-                        </article>
-
-                        <article class="spec-card" tabindex="0">
-                            <div class="spec-card-inner">
-                                <span class="spec-tag tag-red">SPU2 ADPCM</span>
-                                <strong class="spec-title" data-i18n="card2Title">Áudio .ADP</strong>
-                                <span class="spec-sub">Loop Hardware</span>
-                            </div>
-                            <div class="card-tooltip" role="tooltip">
-                                <strong data-i18n="card2TipTitle">Streaming SPU2 4-bit ADPCM</strong>
-                                <p data-i18n="card2TipBody">Converte os arquivos .ogg direto no navegador via WebAudio para blocos ADPCM nativos do PS2.</p>
-                            </div>
-                        </article>
-
-                        <article class="spec-card" tabindex="0">
-                            <div class="spec-card-inner">
-                                <span class="spec-tag tag-gold">MIPS R5900</span>
-                                <strong class="spec-title" data-i18n="card3Title">60 FPS</strong>
-                                <span class="spec-sub">AthenaEnv Core</span>
-                            </div>
-                            <div class="card-tooltip" role="tooltip">
-                                <strong data-i18n="card3TipTitle">PCSX2 &amp; PS2 Real (OPL)</strong>
-                                <p data-i18n="card3TipBody">Engine escrita sob medida para o Emotion Engine, mantendo 60 quadros por segundo estáveis na mesa.</p>
-                            </div>
-                        </article>
-
-                        <article class="spec-card" tabindex="0">
-                            <div class="spec-card-inner">
-                                <span class="spec-tag tag-green">LEGAL BYOG</span>
-                                <strong class="spec-title" data-i18n="card4Title">Zero Risco</strong>
-                                <span class="spec-sub">100% Local</span>
-                            </div>
-                            <div class="card-tooltip" role="tooltip">
-                                <strong data-i18n="card4TipTitle">Processamento 100% no Navegador</strong>
-                                <p data-i18n="card4TipBody">Nenhum arquivo proprietário é hospedado ou enviado para servidores. Sua ISO é montada localmente na RAM.</p>
-                            </div>
-                        </article>
-                    </div>
-                    <div class="tray-counter">4/5</div>
+          <div class="felt-tray consumables-tray">
+            <div class="tray-cards-row">
+              <a
+                class="spec-card link-card"
+                href="https://github.com/BruxinCore/Balatro-PS2"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <div class="spec-card-inner">
+                  <span class="spec-tag tag-purple">GITHUB</span>
+                  <strong class="spec-title">Source</strong>
+                  <span class="spec-sub">MIT License</span>
                 </div>
-
-                <div class="felt-tray consumables-tray">
-                    <div class="tray-cards-row">
-                        <a class="spec-card link-card" href="https://github.com/BruxinCore/Balatro-PS2" target="_blank" rel="noopener noreferrer">
-                            <div class="spec-card-inner">
-                                <span class="spec-tag tag-purple">GITHUB</span>
-                                <strong class="spec-title" data-i18n="repoCardTitle">Código</strong>
-                                <span class="spec-sub">MIT License</span>
-                            </div>
-                        </a>
-                        <a class="spec-card link-card" href="https://github.com/BruxinCore/Balatro-PS2/releases" target="_blank" rel="noopener noreferrer">
-                            <div class="spec-card-inner">
-                                <span class="spec-tag tag-gold">OFFLINE</span>
-                                <strong class="spec-title" data-i18n="relCardTitle">Builder ZIP</strong>
-                                <span class="spec-sub">Release v1.0</span>
-                            </div>
-                        </a>
-                    </div>
-                    <div class="tray-counter tray-counter-right">2/2</div>
+              </a>
+              <a
+                class="spec-card link-card"
+                href="https://github.com/BruxinCore/Balatro-PS2/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <div class="spec-card-inner">
+                  <span class="spec-tag tag-gold">OFFLINE</span>
+                  <strong class="spec-title">Builder ZIP</strong>
+                  <span class="spec-sub">Release v1.0</span>
                 </div>
-            </section>
+              </a>
+            </div>
+            <div class="tray-counter tray-counter-right">2/2</div>
+          </div>
+        </section>
 
-            <section class="builder-stage" aria-labelledby="builder-heading">
-                <div class="builder-header-banner">
-                    <h1 id="builder-heading" data-i18n="mainHeading">CRIADOR DE ISO - BALATRO PLAYSTATION 2</h1>
-                    <p class="builder-subtitle" data-i18n="mainSub">Transforme o seu Balatro.exe original da Steam em um disco de PlayStation 2 pronto para PCSX2 ou OPL - direto no navegador, sem instalar Python nem FFmpeg.</p>
+        <section class="builder-stage" aria-labelledby="builder-heading">
+          <div class="builder-header-banner">
+            <h1 id="builder-heading">BALATRO PLAYSTATION 2 - WEB ISO BUILDER</h1>
+            <p class="builder-subtitle">
+              Convert your legal Steam Balatro.exe into a bootable PlayStation 2 disc image for PCSX2 or OPL - directly
+              in your browser, with zero Python or FFmpeg setup.
+            </p>
+          </div>
+
+          <div class="steam-helper-bar">
+            <div class="steam-path-group">
+              <span class="steam-badge">Default Steam folder:</span>
+              <code id="steam-path-code">C:\Program Files (x86)\Steam\steamapps\common\Balatro</code>
+            </div>
+            <button type="button" class="btn-copy-path" id="btn-copy-steam">
+              <span id="copy-btn-text">Copy Steam Path</span>
+            </button>
+          </div>
+
+          <div
+            class="drop-card-zone"
+            id="drop-zone"
+            tabindex="0"
+            role="button"
+            aria-label="Select or drag and drop Balatro.exe"
+          >
+            <input type="file" id="file-input" accept=".exe,.love,.zip" hidden />
+            <div class="drop-inner-deck">
+              <div class="playing-card-hero" aria-hidden="true">
+                <span class="card-corner-top"
+                  >A<svg class="spade-corner-svg" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M8 1C5 4.6 2 6.8 2 9.6c0 1.9 1.4 3.2 3.2 3.2 1 0 1.8-.4 2.3-1.1-.1 1.3-.6 2.4-1.5 3.3h4c-.9-.9-1.4-2-1.5-3.3.5.7 1.3 1.1 2.3 1.1 1.8 0 3.2-1.3 3.2-3.2C14 6.8 11 4.6 8 1z"
+                    /></svg
+                ></span>
+                <span class="card-center-pip">
+                  <svg class="spade-pip-svg" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M8 1C5 4.6 2 6.8 2 9.6c0 1.9 1.4 3.2 3.2 3.2 1 0 1.8-.4 2.3-1.1-.1 1.3-.6 2.4-1.5 3.3h4c-.9-.9-1.4-2-1.5-3.3.5.7 1.3 1.1 2.3 1.1 1.8 0 3.2-1.3 3.2-3.2C14 6.8 11 4.6 8 1z"
+                    />
+                  </svg>
+                </span>
+                <span class="card-corner-bot"
+                  >A<svg class="spade-corner-svg" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      d="M8 1C5 4.6 2 6.8 2 9.6c0 1.9 1.4 3.2 3.2 3.2 1 0 1.8-.4 2.3-1.1-.1 1.3-.6 2.4-1.5 3.3h4c-.9-.9-1.4-2-1.5-3.3.5.7 1.3 1.1 2.3 1.1 1.8 0 3.2-1.3 3.2-3.2C14 6.8 11 4.6 8 1z"
+                    /></svg
+                ></span>
+              </div>
+              <div class="drop-copy">
+                <h2 id="drop-title">Drop your Balatro.exe onto the table</h2>
+                <p id="drop-desc">
+                  Or click below to pick Balatro.exe (from your Steam folder) on your PC or Android device.
+                </p>
+                <div class="drop-actions">
+                  <button type="button" class="btn-primary-action" id="btn-pick-file">
+                    <span class="pad-icon pad-cross" aria-hidden="true">
+                      <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+                        <path
+                          d="M4 4l8 8M12 4l-8 8"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.2"
+                          stroke-linecap="round"
+                        />
+                      </svg>
+                    </span>
+                    <span>Select Balatro.exe</span>
+                  </button>
+                  <button type="button" class="btn-download-ready" id="btn-download-again" hidden>
+                    <span class="pad-icon pad-square" aria-hidden="true">
+                      <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+                        <rect x="3.5" y="3.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" />
+                      </svg>
+                    </span>
+                    <span>Download Balatro_PS2.iso Again</span>
+                  </button>
                 </div>
+              </div>
+            </div>
+          </div>
 
-                <div class="steam-helper-bar">
-                    <div class="steam-path-group">
-                        <span class="steam-badge" data-i18n="steamPathLabel">Pasta padrão da Steam:</span>
-                        <code id="steam-path-code">C:\Program Files (x86)\Steam\steamapps\common\Balatro</code>
-                    </div>
-                    <button type="button" class="btn-copy-path" id="btn-copy-steam">
-                        <span id="copy-btn-text" data-i18n="copyPathBtn">Copiar Caminho</span>
-                    </button>
-                </div>
+          <div class="pipeline-box" id="pipeline-box" hidden>
+            <div class="pipeline-top-row">
+              <label for="iso-progress" id="progress-stage-label" role="status" aria-live="polite"
+                >Preparing conversion...</label
+              >
+              <strong id="progress-percent">0%</strong>
+            </div>
+            <progress id="iso-progress" max="100" value="0"></progress>
 
-                <div class="drop-card-zone" id="drop-zone" tabindex="0" role="button" aria-label="Selecionar ou arrastar o arquivo Balatro.exe">
-                    <input type="file" id="file-input" accept=".exe,.love,.zip" hidden>
-                    <div class="drop-Inner-deck">
-                        <div class="playing-card-hero" aria-hidden="true">
-                            <span class="card-corner-top">A♠</span>
-                            <span class="card-center-pip">♠</span>
-                            <span class="card-corner-bot">A♠</span>
-                        </div>
-                        <div class="drop-copy">
-                            <h2 id="drop-title" data-i18n="dropTitle">Arraste o seu Balatro.exe aqui na mesa</h2>
-                            <p id="drop-desc" data-i18n="dropDesc">Ou clique para escolher o arquivo Balatro.exe (da pasta da Steam) no seu computador ou celular.</p>
-                            <div class="drop-actions">
-                                <button type="button" class="btn-primary-action" id="btn-pick-file">
-                                    <span class="pad-icon pad-cross" aria-hidden="true">✕</span>
-                                    <span data-i18n="pickFileBtn">Selecionar Balatro.exe</span>
-                                </button>
-                                <button type="button" class="btn-download-ready" id="btn-download-again" hidden>
-                                    <span class="pad-icon pad-square" aria-hidden="true">□</span>
-                                    <span data-i18n="downloadAgainBtn">Baixar Balatro_PS2.iso Novamente</span>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <div class="preview-strip" id="preview-strip" aria-label="Preview of textures converted for PS2">
+              <div class="preview-slot">
+                <span class="preview-caption">deck_0.png (50x68)</span>
+                <div class="preview-canvas-wrap" id="prev-deck"></div>
+              </div>
+              <div class="preview-slot">
+                <span class="preview-caption">jokers.png (15x10 HD)</span>
+                <div class="preview-canvas-wrap" id="prev-jokers"></div>
+              </div>
+              <div class="preview-slot">
+                <span class="preview-caption">blinds.png (44x44 2x)</span>
+                <div class="preview-canvas-wrap" id="prev-blinds"></div>
+              </div>
+              <div class="preview-slot">
+                <span class="preview-caption">bg_swirl.png (Shader)</span>
+                <div class="preview-canvas-wrap" id="prev-swirl"></div>
+              </div>
+            </div>
+          </div>
+        </section>
 
-                <div class="pipeline-box" id="pipeline-box" hidden>
-                    <div class="pipeline-top-row">
-                        <label for="iso-progress" id="progress-stage-label" role="status" aria-live="polite">Preparando conversão...</label>
-                        <strong id="progress-percent">0%</strong>
-                    </div>
-                    <progress id="iso-progress" max="100" value="0"></progress>
+        <section class="hand-controls-tray" aria-label="DualShock 2 Controls Reference">
+          <div class="controls-tray-box">
+            <div class="control-playing-card">
+              <span class="ctrl-btn-badge badge-cross" aria-hidden="true">
+                <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    d="M4 4l8 8M12 4l-8 8"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </span>
+              <strong>Select / Buy</strong>
+              <span>Select up to 5 cards or buy shop item</span>
+            </div>
+            <div class="control-playing-card">
+              <span class="ctrl-btn-badge badge-square" aria-hidden="true">
+                <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="3.5" y="3.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" />
+                </svg>
+              </span>
+              <strong>Play Hand / Reroll</strong>
+              <span>Score selected hand or reroll shop ($5)</span>
+            </div>
+            <div class="control-playing-card">
+              <span class="ctrl-btn-badge badge-circle" aria-hidden="true">
+                <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+                  <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="2" />
+                </svg>
+              </span>
+              <strong>Discard / Sell</strong>
+              <span>Discard selected cards or sell Joker</span>
+            </div>
+            <div class="control-playing-card">
+              <span class="ctrl-btn-badge badge-triangle" aria-hidden="true">
+                <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+                  <polygon
+                    points="8,3 13,12.5 3,12.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <strong>Sort / Next Round</strong>
+              <span>Toggle Rank/Suit sort or leave shop</span>
+            </div>
+            <div class="control-playing-card">
+              <span class="ctrl-btn-badge badge-l1">L1</span>
+              <strong>Jokers &amp; Tarot</strong>
+              <span>Focus top trays to reorder, use, or sell</span>
+            </div>
+            <div class="control-playing-card">
+              <span class="ctrl-btn-badge badge-r2">R2</span>
+              <strong>Run Info</strong>
+              <span>View poker hand levels and stats</span>
+            </div>
+          </div>
 
-                    <div class="preview-strip" id="preview-strip" aria-label="Prévia das texturas convertidas para o PS2">
-                        <div class="preview-slot">
-                            <span class="preview-caption">deck_0.png (50x68)</span>
-                            <div class="preview-canvas-wrap" id="prev-deck"></div>
-                        </div>
-                        <div class="preview-slot">
-                            <span class="preview-caption">jokers.png (15x10 HD)</span>
-                            <div class="preview-canvas-wrap" id="prev-jokers"></div>
-                        </div>
-                        <div class="preview-slot">
-                            <span class="preview-caption">blinds.png (44x44 2x)</span>
-                            <div class="preview-canvas-wrap" id="prev-blinds"></div>
-                        </div>
-                        <div class="preview-slot">
-                            <span class="preview-caption">bg_swirl.png (Shader)</span>
-                            <div class="preview-canvas-wrap" id="prev-swirl"></div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <section class="hand-controls-tray" aria-label="Mapa de Controles no DualShock 2">
-                <div class="controls-tray-box">
-                    <div class="control-playing-card">
-                        <span class="ctrl-btn-badge badge-cross">✕</span>
-                        <strong data-i18n="ctrlCrossTitle">Marcar / Comprar</strong>
-                        <span data-i18n="ctrlCrossSub">Seleciona até 5 cartas ou compra item</span>
-                    </div>
-                    <div class="control-playing-card">
-                        <span class="ctrl-btn-badge badge-square">□</span>
-                        <strong data-i18n="ctrlSquareTitle">Jogar Mão / Loja</strong>
-                        <span data-i18n="ctrlSquareSub">Pontua a mão ou atualiza a loja ($5)</span>
-                    </div>
-                    <div class="control-playing-card">
-                        <span class="ctrl-btn-badge badge-circle">○</span>
-                        <strong data-i18n="ctrlCircleTitle">Descartar / Vender</strong>
-                        <span data-i18n="ctrlCircleSub">Descarta cartas ou vende Curinga</span>
-                    </div>
-                    <div class="control-playing-card">
-                        <span class="ctrl-btn-badge badge-triangle">△</span>
-                        <strong data-i18n="ctrlTriTitle">Ordenar / Avançar</strong>
-                        <span data-i18n="ctrlTriSub">Alterna Valor/Naipe ou fecha a loja</span>
-                    </div>
-                    <div class="control-playing-card">
-                        <span class="ctrl-btn-badge badge-l1">L1</span>
-                        <strong data-i18n="ctrlL1Title">Curingas &amp; Tarô</strong>
-                        <span data-i18n="ctrlL1Sub">Navega nos slots do topo para usar/mover</span>
-                    </div>
-                    <div class="control-playing-card">
-                        <span class="ctrl-btn-badge badge-r2">R2</span>
-                        <strong data-i18n="ctrlR2Title">Info da Run</strong>
-                        <span data-i18n="ctrlR2Sub">Consulta níveis das mãos de pôquer</span>
-                    </div>
-                </div>
-
-                <div class="stacked-deck-widget" aria-hidden="true">
-                    <div class="deck-back-card">
-                        <div class="deck-back-pattern"></div>
-                    </div>
-                    <span class="deck-counter-txt">52/52</span>
-                </div>
-            </section>
-        </main>
+          <div class="stacked-deck-widget" aria-hidden="true">
+            <div class="deck-back-card">
+              <div class="deck-back-pattern"></div>
+            </div>
+            <span class="deck-counter-txt">52/52</span>
+          </div>
+        </section>
+      </main>
     </div>
 
     <footer class="ps2-bottom-bar">
-        <div class="bottom-bar-item">
-            <span class="ctrl-btn-badge badge-cross">✕</span>
-            <span data-i18n="barSelect">Selecionar Balatro.exe</span>
-        </div>
-        <div class="bottom-bar-item">
-            <span class="ctrl-btn-badge badge-square">□</span>
-            <span data-i18n="barGenerate">Gerar Balatro_PS2.iso</span>
-        </div>
-        <div class="bottom-bar-item">
-            <span class="ctrl-btn-badge badge-triangle">△</span>
-            <span data-i18n="barCrt">Alternar Mesa / Boss</span>
-        </div>
-        <div class="bottom-bar-item">
-            <span class="ctrl-btn-badge badge-l1">SELECT</span>
-            <span data-i18n="barLang">PT-BR / EN-US</span>
-        </div>
-        <div class="bottom-bar-item legal-note">
-            <span data-i18n="legalFooter">Fan-port não-oficial por BruxinCore • Exige cópia original de Balatro (LocalThunk / Playstack)</span>
-        </div>
+      <div class="bottom-bar-item">
+        <span class="ctrl-btn-badge badge-cross" aria-hidden="true">
+          <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span>Select Balatro.exe</span>
+      </div>
+      <div class="bottom-bar-item">
+        <span class="ctrl-btn-badge badge-square" aria-hidden="true">
+          <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="3.5" y="3.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2" />
+          </svg>
+        </span>
+        <span>Build Balatro_PS2.iso</span>
+      </div>
+      <div class="bottom-bar-item">
+        <span class="ctrl-btn-badge badge-triangle" aria-hidden="true">
+          <svg class="pad-svg" viewBox="0 0 16 16" aria-hidden="true">
+            <polygon
+              points="8,3 13,12.5 3,12.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </span>
+        <span>Toggle Felt / Boss</span>
+      </div>
+      <div class="bottom-bar-item legal-note">
+        <span>Unofficial fan-port by BruxinCore | Requires a legal copy of Balatro (LocalThunk / Playstack)</span>
+      </div>
     </footer>
-</body>
+  </body>
 </html>

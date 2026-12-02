@@ -1,18 +1,7 @@
 // Shop, Booster Packs, Vouchers, Skip Tags, and Selling (sim/core/src/shop.rs).
 
-import {
-    HAND_LIST,
-    cardFrontFromIndex,
-    makeCard,
-    sortCards,
-} from "./cards.js";
-import {
-    JOKER_DEFS,
-    JOKER_BY_ID,
-    CONSUMABLE_BY_ID,
-    VOUCHER_BY_ID,
-    BOOSTER_BY_ID,
-} from "./items_data.js";
+import { HAND_LIST, cardFrontFromIndex, makeCard, sortCards } from "./cards.js";
+import { JOKER_DEFS, JOKER_BY_ID, CONSUMABLE_BY_ID, VOUCHER_BY_ID, BOOSTER_BY_ID } from "./items_data.js";
 import {
     elementIndex,
     rollFromPool,
@@ -27,15 +16,32 @@ import {
     itemBuyCost,
     itemSellCost,
     jokerSellCost,
-    findJoker,
     resolveEffectiveJoker,
     rollToDoHand,
     applyPlayingCardsAdded,
 } from "./jokers.js";
 import { getNewBoss } from "./blinds.js";
-import { canUseConsumable, consumableHasAnyUse, useConsumableKey } from "./consumables.js";
+import { canUseConsumable, consumableHasAnyUse } from "./consumables.js";
 import { PERISHABLE_ROUNDS, getStakeModifiers } from "./stakes.js";
 
+/** @typedef {import("./contracts.js").Card} Card */
+/** @typedef {import("./contracts.js").CardEdition} CardEdition */
+/** @typedef {import("./contracts.js").Seal} Seal */
+/** @typedef {import("./contracts.js").HandType} HandType */
+/** @typedef {import("./contracts.js").ConsumableSet} ConsumableSet */
+/** @typedef {import("./contracts.js").JokerInstance} JokerInstance */
+/** @typedef {import("./contracts.js").ConsumableInstance} ConsumableInstance */
+/** @typedef {import("./contracts.js").ShopItemOffer} ShopItemOffer */
+/** @typedef {import("./contracts.js").PackOffer} PackOffer */
+/** @typedef {import("./contracts.js").PackItemEntry} PackItemEntry */
+/** @typedef {import("./contracts.js").TagInstance} TagInstance */
+/** @typedef {import("./contracts.js").ActionResult} ActionResult */
+/** @typedef {import("./contracts.js").BalatroRun} BalatroRun */
+
+/**
+ * @param {string} key
+ * @returns {number}
+ */
 export function baseCenterCost(key) {
     if (JOKER_BY_ID[key]) return JOKER_BY_ID[key].cost;
     if (CONSUMABLE_BY_ID[key]) return CONSUMABLE_BY_ID[key].cost;
@@ -44,20 +50,32 @@ export function baseCenterCost(key) {
     return 1;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {ConsumableSet} set
+ * @param {string} append
+ * @param {boolean} soulable
+ * @returns {string}
+ */
 export function createConsumableKey(run, set, append, soulable) {
+    /** @type {string | null} */
     let forced = null;
     if (soulable) {
         const soulKey = "soul_" + set + run.ante;
-        if ((set === "Tarot" || set === "Spectral") &&
+        if (
+            (set === "Tarot" || set === "Spectral") &&
             !(run.bannedKeys && run.bannedKeys["c_soul"]) &&
             !run.usedKeys["c_soul"] &&
-            run.rng.random(soulKey) > 0.997) {
+            run.rng.random(soulKey) > 0.997
+        ) {
             forced = "c_soul";
         }
-        if ((set === "Planet" || set === "Spectral") &&
+        if (
+            (set === "Planet" || set === "Spectral") &&
             !(run.bannedKeys && run.bannedKeys["c_black_hole"]) &&
             !run.usedKeys["c_black_hole"] &&
-            run.rng.random(soulKey) > 0.997) {
+            run.rng.random(soulKey) > 0.997
+        ) {
             forced = "c_black_hole";
         }
     }
@@ -65,18 +83,28 @@ export function createConsumableKey(run, set, append, soulable) {
     return rollFromPool(run, { type: "Consumable", set, append });
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {number | null} rarity
+ * @param {boolean} legendary
+ * @param {string} append
+ * @param {string} area
+ * @returns {JokerInstance}
+ */
 export function createJokerForRun(run, rarity, legendary, append, area) {
     const key = rollFromPool(run, { type: "Joker", rarity, legendary, append });
     const meta = JOKER_BY_ID[key];
     const sortId = run.nextSortId();
     run.addUsed(key);
 
+    /** @type {HandType} */
     let toDoHand = "High Card";
     if (key === "j_todo_list") {
         toDoHand = rollToDoHand(run.rng, run.hands, null);
     }
 
     let eternal = false;
+    /** @type {number | null} */
     let perishTally = null;
     let rental = false;
 
@@ -99,14 +127,7 @@ export function createJokerForRun(run, rarity, legendary, append, area) {
         perishTally = null;
     }
 
-    const edition = pollEdition(
-        run.rng,
-        "edi" + append + run.ante,
-        1.0,
-        false,
-        false,
-        run.editionRate
-    );
+    const edition = pollEdition(run.rng, "edi" + append + run.ante, 1.0, false, false, run.editionRate);
 
     return createJokerInstance(key, sortId, {
         edition,
@@ -118,6 +139,11 @@ export function createJokerForRun(run, rarity, legendary, append, area) {
     });
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @returns {ConsumableInstance}
+ */
 export function createConsumableInstance(run, key) {
     const meta = CONSUMABLE_BY_ID[key];
     const sortId = run.nextSortId();
@@ -137,16 +163,30 @@ export function createConsumableInstance(run, key) {
     };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {boolean} fromTag
+ * @returns {string}
+ */
 export function nextVoucherKey(run, fromTag) {
     const res = getCurrentPool(run, { type: "Voucher" });
     return poolDraw(run.rng, res.pool, fromTag ? "Voucher_fromtag" : res.poolKey);
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {string}
+ */
 export function nextTagKey(run) {
     if (run.forcedTag) return run.forcedTag;
     return rollFromPool(run, { type: "Tag" });
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {boolean} skipIncrement
+ * @returns {void}
+ */
 export function calculateRerollCost(run, skipIncrement) {
     if (run.freeRerolls < 0) run.freeRerolls = 0;
     if (run.freeRerolls > 0) {
@@ -154,12 +194,16 @@ export function calculateRerollCost(run, skipIncrement) {
         return;
     }
     if (!skipIncrement) run.rerollCostIncrease += 1;
-    const base = (run.tempRerollCost !== null && run.tempRerollCost !== undefined)
-        ? run.tempRerollCost
-        : run.baseRerollCost;
+    const base =
+        run.tempRerollCost !== null && run.tempRerollCost !== undefined ? run.tempRerollCost : run.baseRerollCost;
     run.rerollCost = base + run.rerollCostIncrease;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {ShopItemOffer} item
+ * @returns {number}
+ */
 export function shopItemCost(run, item) {
     if (item.shopType === "Consumable" && run.astronomerOwned()) {
         const m = CONSUMABLE_BY_ID[item.item.id];
@@ -169,6 +213,7 @@ export function shopItemCost(run, item) {
         return item.couponed ? 0 : 1;
     }
     let base = 1;
+    /** @type {import("./contracts.js").JokerEdition | null} */
     let ed = null;
     if (item.shopType === "Joker") {
         base = JOKER_BY_ID[item.item.id].cost;
@@ -186,11 +231,21 @@ export function shopItemCost(run, item) {
     return basePrice;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @returns {number}
+ */
 export function voucherCost(run, key) {
     const basePrice = itemBuyCost(baseCenterCost(key), null, run.discountPercent, false);
-    return (run.challengeRules && run.challengeRules.inflation) ? (basePrice + (run.inflationCount || 0)) : basePrice;
+    return run.challengeRules && run.challengeRules.inflation ? basePrice + (run.inflationCount || 0) : basePrice;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {PackOffer} offer
+ * @returns {number}
+ */
 export function packCost(run, offer) {
     if (run.astronomerOwned() && offer.id.indexOf("p_celestial") === 0) return 0;
     const basePrice = itemBuyCost(baseCenterCost(offer.id), null, run.discountPercent, offer.couponed);
@@ -200,6 +255,11 @@ export function packCost(run, offer) {
     return basePrice;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {ConsumableInstance} c
+ * @returns {number}
+ */
 export function consumableSellValue(run, c) {
     if (run.astronomerOwned()) {
         const m = CONSUMABLE_BY_ID[c.id];
@@ -208,9 +268,16 @@ export function consumableSellValue(run, c) {
     return itemSellCost(baseCenterCost(c.id), null, run.discountPercent, c.extraValue || 0);
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @param {HandType | null} [orbitalHand]
+ * @returns {void}
+ */
 export function addTag(run, key, orbitalHand) {
     let copies = 0;
     if (key !== "tag_double") {
+        /** @type {TagInstance[]} */
         const kept = [];
         for (let i = 0; i < run.tags.length; i++) {
             if (run.tags[i].id === "tag_double") copies++;
@@ -224,6 +291,11 @@ export function addTag(run, key, orbitalHand) {
     }
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} ctxName
+ * @returns {void}
+ */
 export function applyTags(run, ctxName) {
     let i = 0;
     while (i < run.tags.length) {
@@ -236,6 +308,12 @@ export function applyTags(run, ctxName) {
     }
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {TagInstance} tag
+ * @param {string} ctxName
+ * @returns {boolean}
+ */
 function applyOneTag(run, tag, ctxName) {
     if (ctxName === "Immediate") {
         if (tag.id === "tag_top_up") {
@@ -247,10 +325,22 @@ function applyOneTag(run, tag, ctxName) {
             }
             return true;
         }
-        if (tag.id === "tag_skip") { run.dollars += 5 * run.skips; return true; }
-        if (tag.id === "tag_garbage") { run.dollars += run.unusedDiscards; return true; }
-        if (tag.id === "tag_handy") { run.dollars += run.handsPlayedTotal; return true; }
-        if (tag.id === "tag_economy") { run.dollars += Math.max(0, Math.min(40, run.dollars)); return true; }
+        if (tag.id === "tag_skip") {
+            run.dollars += 5 * run.skips;
+            return true;
+        }
+        if (tag.id === "tag_garbage") {
+            run.dollars += run.unusedDiscards;
+            return true;
+        }
+        if (tag.id === "tag_handy") {
+            run.dollars += run.handsPlayedTotal;
+            return true;
+        }
+        if (tag.id === "tag_economy") {
+            run.dollars += Math.max(0, Math.min(40, run.dollars));
+            return true;
+        }
         if (tag.id === "tag_orbital") {
             if (tag.orbitalHand) run.levelUpHand(tag.orbitalHand, 3);
             return true;
@@ -277,40 +367,73 @@ function applyOneTag(run, tag, ctxName) {
     } else if (ctxName === "ShopFinalPass" && tag.id === "tag_coupon" && !run.shopFree) {
         run.shopFree = true;
         if (run.shop) {
-            run.shop.jokers.forEach(it => { it.couponed = true; });
-            run.shop.packs.forEach(p => { p.couponed = true; });
+            run.shop.jokers.forEach((it) => {
+                it.couponed = true;
+            });
+            run.shop.packs.forEach((p) => {
+                p.couponed = true;
+            });
         }
         return true;
     }
     return false;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {void}
+ */
 export function applyNewBlindChoiceTags(run) {
     while (true) {
-        const pos = run.tags.findIndex(t =>
-            t.id === "tag_charm" || t.id === "tag_meteor" || t.id === "tag_ethereal" ||
-            t.id === "tag_standard" || t.id === "tag_buffoon" || t.id === "tag_boss"
+        const pos = run.tags.findIndex(
+            (t) =>
+                t.id === "tag_charm" ||
+                t.id === "tag_meteor" ||
+                t.id === "tag_ethereal" ||
+                t.id === "tag_standard" ||
+                t.id === "tag_buffoon" ||
+                t.id === "tag_boss"
         );
         if (pos === -1) return;
         const tag = run.tags.splice(pos, 1)[0];
-        if (tag.id === "tag_charm") { openPackKey(run, "p_arcana_mega_1", "BLIND_SELECT"); return; }
-        if (tag.id === "tag_meteor") { openPackKey(run, "p_celestial_mega_1", "BLIND_SELECT"); return; }
-        if (tag.id === "tag_ethereal") { openPackKey(run, "p_spectral_normal_1", "BLIND_SELECT"); return; }
-        if (tag.id === "tag_standard") { openPackKey(run, "p_standard_mega_1", "BLIND_SELECT"); return; }
-        if (tag.id === "tag_buffoon") { openPackKey(run, "p_buffoon_mega_1", "BLIND_SELECT"); return; }
+        if (tag.id === "tag_charm") {
+            openPackKey(run, "p_arcana_mega_1", "BLIND_SELECT");
+            return;
+        }
+        if (tag.id === "tag_meteor") {
+            openPackKey(run, "p_celestial_mega_1", "BLIND_SELECT");
+            return;
+        }
+        if (tag.id === "tag_ethereal") {
+            openPackKey(run, "p_spectral_normal_1", "BLIND_SELECT");
+            return;
+        }
+        if (tag.id === "tag_standard") {
+            openPackKey(run, "p_standard_mega_1", "BLIND_SELECT");
+            return;
+        }
+        if (tag.id === "tag_buffoon") {
+            openPackKey(run, "p_buffoon_mega_1", "BLIND_SELECT");
+            return;
+        }
         if (tag.id === "tag_boss") {
             run.bossRerolled = true;
-            run.bossChoice = getNewBoss(run.rng, run.bossesUsed, run.ante, 8);
+            run.bossChoice = getNewBoss(run.rng, run.bossesUsed, run.ante, 8, run.bannedKeys);
         }
     }
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {ShopItemOffer} item
+ * @returns {void}
+ */
 function modifyTagsForItem(run, item) {
     if (item.shopType !== "Joker") return;
     const j = item.item;
     if (j.edition) return;
-    const pos = run.tags.findIndex(t =>
-        t.id === "tag_foil" || t.id === "tag_holo" || t.id === "tag_polychrome" || t.id === "tag_negative"
+    const pos = run.tags.findIndex(
+        (t) => t.id === "tag_foil" || t.id === "tag_holo" || t.id === "tag_polychrome" || t.id === "tag_negative"
     );
     if (pos === -1) return;
     const tag = run.tags.splice(pos, 1)[0];
@@ -321,17 +444,23 @@ function modifyTagsForItem(run, item) {
     item.couponed = true;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {ShopItemOffer}
+ */
 export function createCardForShop(run) {
-    const tagPos = run.tags.findIndex(t => t.id === "tag_uncommon" || t.id === "tag_rare");
+    const tagPos = run.tags.findIndex((t) => t.id === "tag_uncommon" || t.id === "tag_rare");
     if (tagPos !== -1) {
         const tag = run.tags.splice(tagPos, 1)[0];
+        /** @type {JokerInstance | null} */
         let forced = null;
         if (tag.id === "tag_rare") {
+            /** @type {Record<string, boolean>} */
             const ownedRares = Object.create(null);
             for (let i = 0; i < run.jokers.length; i++) {
                 if (run.jokers[i].rarity === 3) ownedRares[run.jokers[i].id] = true;
             }
-            const totalRares = JOKER_DEFS.filter(m => m.rarity === 3).length;
+            const totalRares = JOKER_DEFS.filter((m) => m.rarity === 3).length;
             if (Object.keys(ownedRares).length < totalRares) {
                 forced = createJokerForRun(run, 1.0, false, "rta", "Shop");
             }
@@ -339,13 +468,14 @@ export function createCardForShop(run) {
             forced = createJokerForRun(run, 0.9, false, "uta", "Shop");
         }
         if (forced) {
+            /** @type {ShopItemOffer} */
             const item = { shopType: "Joker", item: forced, couponed: true };
             modifyTagsForItem(run, item);
             return item;
         }
     }
 
-    const jokerRate = (run.challengeRules && run.challengeRules.noShopJokers) ? 0 : run.jokerRate;
+    const jokerRate = run.challengeRules && run.challengeRules.noShopJokers ? 0 : run.jokerRate;
     const rates = [jokerRate, run.tarotRate, run.planetRate, run.playingCardRate, run.spectralRate];
     const totalRate = rates[0] + rates[1] + rates[2] + rates[3] + rates[4];
     const polledRate = run.rng.random("cdt" + run.ante) * totalRate;
@@ -365,16 +495,20 @@ export function createCardForShop(run) {
         return { shopType: "Joker", item: createJokerForRun(run, null, false, "sho", "Shop"), couponed: false };
     }
     if (chosen === 1 || chosen === 2 || chosen === 4) {
-        const set = chosen === 1 ? "Tarot" : (chosen === 2 ? "Planet" : "Spectral");
+        /** @type {ConsumableSet} */
+        const set = chosen === 1 ? "Tarot" : chosen === 2 ? "Planet" : "Spectral";
         const key = createConsumableKey(run, set, "sho", false);
         return { shopType: "Consumable", item: createConsumableInstance(run, key), couponed: false };
     }
 
     // Playing card (Magic Trick / Illusion)
-    const enh = playingCardEnhanced ? rollFromPool(run, { type: "Enhanced", append: "sho" }) : null;
+    const enh = playingCardEnhanced
+        ? /** @type {import("./contracts.js").Enhancement} */ (rollFromPool(run, { type: "Enhanced", append: "sho" }))
+        : null;
     const fIdx = elementIndex(run.rng, "frontsho" + run.ante, 52);
     const front = cardFrontFromIndex(fIdx);
     const sortId = run.nextSortId();
+    /** @type {CardEdition | null} */
     let ed = null;
     if (run.usedVouchers["v_illusion"] && run.rng.random("illusion") > 0.8) {
         const poll = run.rng.random("illusion");
@@ -386,6 +520,10 @@ export function createCardForShop(run) {
     return { shopType: "PlayingCard", item: card, couponed: false };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {void}
+ */
 export function generateShop(run) {
     applyTags(run, "ShopStart");
     run.shop = { jokers: [], vouchers: [], packs: [] };
@@ -404,6 +542,7 @@ export function generateShop(run) {
     }
 
     for (let i = 0; i < 2; i++) {
+        /** @type {string} */
         let key;
         if (!run.firstShopBuffoon && !(run.bannedKeys && run.bannedKeys["p_buffoon_normal_1"])) {
             run.firstShopBuffoon = true;
@@ -431,13 +570,22 @@ export function generateShop(run) {
     applyTags(run, "ShopFinalPass");
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {ShopItemOffer} item
+ * @returns {void}
+ */
 function removeShopItemUsed(run, item) {
     if (item.shopType === "Joker") run.removeUsed(item.item.id);
     else if (item.shopType === "Consumable") run.removeUsed(item.item.id);
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {ActionResult}
+ */
 export function rerollShop(run) {
-    if (run.state !== "SHOP") return { ok: false, error: "Wrong state" };
+    if (run.state !== "SHOP" || !run.shop) return { ok: false, error: "Wrong state" };
     if (!run.canRerollShop()) return { ok: false, error: "Not enough money" };
     if (run.rerollCost > 0) run.dollars -= run.rerollCost;
     const finalFree = run.freeRerolls > 0;
@@ -464,6 +612,13 @@ export function rerollShop(run) {
     return { ok: true };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {number} slot
+ * @param {boolean} [andUse]
+ * @param {readonly number[]} [targets]
+ * @returns {ActionResult}
+ */
 export function buyShopItem(run, slot, andUse, targets) {
     if (run.state !== "SHOP" || !run.shop) return { ok: false, error: "Wrong state" };
     const item = run.shop.jokers[slot];
@@ -486,6 +641,7 @@ export function buyShopItem(run, slot, andUse, targets) {
 
     run.shop.jokers.splice(slot, 1);
     if (run.challengeRules && run.challengeRules.inflation) run.inflationCount += 1;
+    /** @type {ActionResult} */
     let outRes = { ok: true };
     if (item.shopType === "PlayingCard") {
         run.playingCardCounter += 1;
@@ -523,6 +679,11 @@ export function buyShopItem(run, slot, andUse, targets) {
     return outRes;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {number} slot
+ * @returns {ActionResult}
+ */
 export function redeemVoucher(run, slot) {
     if (run.state !== "SHOP" || !run.shop) return { ok: false, error: "Wrong state" };
     const offer = run.shop.vouchers[slot];
@@ -545,6 +706,11 @@ export function redeemVoucher(run, slot) {
     return { ok: true };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @returns {void}
+ */
 export function applyVoucherEffect(run, key) {
     if (key === "v_overstock_norm" || key === "v_overstock_plus") {
         run.shopJokerMax += 1;
@@ -594,6 +760,11 @@ export function applyVoucherEffect(run, key) {
     }
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {number} slot
+ * @returns {ActionResult}
+ */
 export function buyPack(run, slot) {
     if (run.state !== "SHOP" || !run.shop) return { ok: false, error: "Wrong state" };
     const offer = run.shop.packs[slot];
@@ -608,18 +779,33 @@ export function buyPack(run, slot) {
     return { ok: true };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @param {"SHOP" | "BLIND_SELECT"} returnTo
+ * @returns {void}
+ */
 function openPackKey(run, key, returnTo) {
     run.nextSortId();
     openPack(run, key, returnTo);
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {Card}
+ */
 function newStandardPackCard(run) {
     const enhanced = run.rng.random("stdset" + run.ante) > 0.6;
-    const enh = enhanced ? rollFromPool(run, { type: "Enhanced", append: "sta" }) : null;
+    const enh = enhanced
+        ? /** @type {import("./contracts.js").Enhancement} */ (rollFromPool(run, { type: "Enhanced", append: "sta" }))
+        : null;
     const fIdx = elementIndex(run.rng, "frontsta" + run.ante, 52);
     const front = cardFrontFromIndex(fIdx);
     const sortId = run.nextSortId();
-    const ed = pollEdition(run.rng, "standard_edition" + run.ante, 2.0, true, false, run.editionRate);
+    const ed = /** @type {CardEdition | null} */ (
+        pollEdition(run.rng, "standard_edition" + run.ante, 2.0, true, false, run.editionRate)
+    );
+    /** @type {Seal | null} */
     let seal = null;
     const sealPoll = run.rng.random("stdseal" + run.ante);
     if (sealPoll > 1.0 - 0.02 * 10.0) {
@@ -632,11 +818,19 @@ function newStandardPackCard(run) {
     return makeCard(front.rank, front.suit, sortId, { enhancement: enh, edition: ed, seal: seal });
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @param {"SHOP" | "BLIND_SELECT"} returnTo
+ * @returns {void}
+ */
 export function openPack(run, key, returnTo) {
     const meta = BOOSTER_BY_ID[key];
+    /** @type {PackItemEntry[]} */
     const items = [];
     for (let i = 0; i < meta.cards; i++) {
         if (meta.kind === "Arcana") {
+            /** @type {string} */
             let ck;
             if (run.usedVouchers["v_omen_globe"] && run.rng.random("omen_globe") > 0.8) {
                 ck = createConsumableKey(run, "Spectral", "ar2", true);
@@ -645,8 +839,10 @@ export function openPack(run, key, returnTo) {
             }
             items.push({ packType: "Consumable", item: createConsumableInstance(run, ck) });
         } else if (meta.kind === "Celestial") {
+            /** @type {string | null} */
             let forced = null;
             if (run.usedVouchers["v_telescope"] && i === 0) {
+                /** @type {HandType | null} */
                 let best = null;
                 let tally = 0;
                 for (let h = 0; h < HAND_LIST.length; h++) {
@@ -676,9 +872,11 @@ export function openPack(run, key, returnTo) {
     for (let i = 0; i < run.jokers.length; i++) {
         const res = resolveEffectiveJoker(run.jokers, i);
         if (!res) continue;
-        if (run.jokers[res.idx].id === "j_hallucination" &&
+        if (
+            run.jokers[res.idx].id === "j_hallucination" &&
             run.consumables.length + haluCreates < run.consumableSlots &&
-            run.rng.random("halu" + run.ante) < run.probNormal / 2.0) {
+            run.rng.random("halu" + run.ante) < run.probNormal / 2.0
+        ) {
             haluCreates++;
         }
     }
@@ -701,13 +899,19 @@ export function openPack(run, key, returnTo) {
     if (meta.kind === "Arcana" || meta.kind === "Spectral") {
         const n = Math.min(run.deck.length, Math.max(0, run.handSize - run.hand.length));
         for (let i = 0; i < n; i++) {
-            run.hand.push(run.deck.pop());
+            const c = run.deck.pop();
+            if (c) run.hand.push(c);
         }
         sortCards(run.hand, run.handSort);
         run.pack.handDealt = true;
     }
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {number} idx
+ * @returns {boolean}
+ */
 export function canPickPackItem(run, idx) {
     if (!run.pack || !run.pack.items[idx]) return false;
     const entry = run.pack.items[idx];
@@ -721,6 +925,12 @@ export function canPickPackItem(run, idx) {
     return true;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {number} idx
+ * @param {readonly number[]} [targets]
+ * @returns {ActionResult}
+ */
 export function pickPackItem(run, idx, targets) {
     if (run.state !== "PACK_OPEN" || !run.pack) return { ok: false, error: "Wrong state" };
     const entry = run.pack.items[idx];
@@ -769,6 +979,10 @@ export function pickPackItem(run, idx, targets) {
     return { ok: true, msg };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {ActionResult}
+ */
 export function skipPack(run) {
     if (run.state !== "PACK_OPEN" || !run.pack) return { ok: false, error: "Wrong state" };
     for (let i = 0; i < run.jokers.length; i++) {
@@ -782,8 +996,13 @@ export function skipPack(run) {
     return { ok: true };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {void}
+ */
 function finishPack(run) {
     const pack = run.pack;
+    if (!pack) return;
     run.pack = null;
     for (let i = 0; i < pack.items.length; i++) {
         const it = pack.items[i];
@@ -794,8 +1013,10 @@ function finishPack(run) {
     if (pack.handDealt) {
         while (run.hand.length > 0) {
             const c = run.hand.shift();
-            c.selected = false;
-            run.deck.unshift(c);
+            if (c) {
+                c.selected = false;
+                run.deck.unshift(c);
+            }
         }
     }
     if (pack.returnTo === "SHOP") {
@@ -806,31 +1027,37 @@ function finishPack(run) {
     }
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {ActionResult}
+ */
 export function leaveShop(run) {
     if (run.state !== "SHOP") return { ok: false, error: "Wrong state" };
     for (let i = 0; i < run.jokers.length; i++) {
         const res = resolveEffectiveJoker(run.jokers, i);
         if (!res) continue;
         if (run.jokers[res.idx].id === "j_perkeo" && run.consumables.length > 0) {
-            const ids = run.consumables.map(c => c.sortId).sort((a, b) => a - b);
+            const ids = run.consumables.map((c) => c.sortId).sort((a, b) => a - b);
             const pickSid = ids[elementIndex(run.rng, "perkeo", ids.length)];
-            const chosen = run.consumables.find(c => c.sortId === pickSid);
-            run.consumableSlots += 1;
-            run.addUsed(chosen.id);
-            const sortId = run.nextSortId();
-            run.consumables.push({
-                uid: sortId,
-                sortId: sortId,
-                id: chosen.id,
-                name: chosen.name,
-                set: chosen.set,
-                cost: chosen.cost,
-                gx: chosen.gx,
-                gy: chosen.gy,
-                handType: chosen.handType,
-                negative: true,
-                extraValue: chosen.extraValue || 0,
-            });
+            const chosen = run.consumables.find((c) => c.sortId === pickSid);
+            if (chosen) {
+                run.consumableSlots += 1;
+                run.addUsed(chosen.id);
+                const sortId = run.nextSortId();
+                run.consumables.push({
+                    uid: sortId,
+                    sortId: sortId,
+                    id: chosen.id,
+                    name: chosen.name,
+                    set: chosen.set,
+                    cost: chosen.cost,
+                    gx: chosen.gx,
+                    gy: chosen.gy,
+                    handType: chosen.handType,
+                    negative: true,
+                    extraValue: chosen.extraValue || 0,
+                });
+            }
         }
     }
     if (run.shop) {
@@ -842,6 +1069,11 @@ export function leaveShop(run) {
     return { ok: true };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {number} idx
+ * @returns {ActionResult}
+ */
 export function sellJoker(run, idx) {
     if (run.state === "GAME_OVER" || run.state === "WON") return { ok: false, error: "Wrong state" };
     if (idx < 0 || idx >= run.jokers.length) return { ok: false, error: "Invalid slot" };
@@ -857,21 +1089,26 @@ export function sellJoker(run, idx) {
         } else if (target.id === "j_diet_cola") {
             addTag(run, "tag_double", null);
         } else if (target.id === "j_invisible" && !res.blueprint && target.state.extra >= 2) {
-            const others = run.jokers.filter(j => j.sortId !== target.sortId).map(j => j.sortId).sort((a, b) => a - b);
+            const others = run.jokers
+                .filter((j) => j.sortId !== target.sortId)
+                .map((j) => j.sortId)
+                .sort((a, b) => a - b);
             if (others.length > 0 && run.jokers.length <= run.jokerSlots) {
                 const pickSid = others[elementIndex(run.rng, "invisible", others.length)];
-                const chosen = run.jokers.find(j => j.sortId === pickSid);
-                if (chosen.id === "j_todo_list") rollToDoHand(run.rng, run.hands, null);
-                const copy = Object.assign({}, chosen, {
-                    sortId: run.nextSortId(),
-                    uid: 0,
-                    edition: chosen.edition === "negative" ? null : chosen.edition,
-                    state: Object.assign({}, chosen.state),
-                });
-                copy.uid = copy.sortId;
-                if (copy.id === "j_invisible") copy.state.extra = 0;
-                run.addUsed(copy.id);
-                run.addCopiedJoker(copy);
+                const chosen = run.jokers.find((j) => j.sortId === pickSid);
+                if (chosen) {
+                    if (chosen.id === "j_todo_list") rollToDoHand(run.rng, run.hands, null);
+                    const copy = Object.assign({}, chosen, {
+                        sortId: run.nextSortId(),
+                        uid: 0,
+                        edition: chosen.edition === "negative" ? null : chosen.edition,
+                        state: Object.assign({}, chosen.state),
+                    });
+                    copy.uid = copy.sortId;
+                    if (copy.id === "j_invisible") copy.state.extra = 0;
+                    run.addUsed(copy.id);
+                    run.addCopiedJoker(copy);
+                }
             }
         }
     }
@@ -890,6 +1127,11 @@ export function sellJoker(run, idx) {
     return { ok: true };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {number} idx
+ * @returns {ActionResult}
+ */
 export function sellConsumable(run, idx) {
     if (run.state === "GAME_OVER" || run.state === "WON") return { ok: false, error: "Wrong state" };
     if (idx < 0 || idx >= run.consumables.length) return { ok: false, error: "Invalid slot" };

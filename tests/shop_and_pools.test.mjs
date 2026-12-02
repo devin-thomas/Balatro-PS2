@@ -4,17 +4,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BalatroRun } from "../src/engine/run.js";
-import { createCardForShop, createJokerForRun, generateShop } from "../src/engine/shop.js";
+import { createCardForShop, createJokerForRun } from "../src/engine/shop.js";
 import { rollFromPool } from "../src/engine/pools.js";
 import { JOKER_BY_ID } from "../src/engine/items_data.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const golden = JSON.parse(fs.readFileSync(path.join(__dirname, "golden/shop_rolls.json"), "utf8"));
+/** @type {Record<string, number>} */
+const STAKE_BY_NAME = { WHITE: 1, BLACK: 4, ORANGE: 7, GOLD: 8 };
 
 test("shop and buffoon pack joker/sticker rolls match sim/core across White/Black/Orange/Gold stakes", () => {
     for (const row of golden) {
-        const run = new BalatroRun({ deckKey: "b_red", stakeLevel: { WHITE: 1, BLACK: 4, ORANGE: 7, GOLD: 8 }[row.stake], seed: "BXIYWRME" });
+        const run = new BalatroRun({ deckKey: "b_red", stakeLevel: STAKE_BY_NAME[row.stake], seed: "BXIYWRME" });
         run.ante = 3;
+        /** @type {import("../src/engine/contracts.js").ShopItemOffer[]} */
         let prev = [];
         for (let b = 0; b < row.batches.length; b++) {
             for (const it of prev) {
@@ -27,13 +30,13 @@ test("shop and buffoon pack joker/sticker rolls match sim/core across White/Blac
                 const it = batch[s];
                 const git = gBatch[s];
                 assert.equal(it.shopType, git.kind, `${row.stake} batch=${b} slot=${s} kind`);
-                if (git.kind === "Joker") {
+                if (git.kind === "Joker" && it.shopType === "Joker") {
                     assert.equal(it.item.id, git.key, `${row.stake} b=${b} s=${s} key`);
                     assert.equal(it.item.edition, git.edition, `${row.stake} b=${b} s=${s} edition`);
                     assert.equal(it.item.eternal, git.eternal, `${row.stake} b=${b} s=${s} eternal`);
                     assert.equal(it.item.perishTally, git.perish_tally, `${row.stake} b=${b} s=${s} perish`);
                     assert.equal(it.item.rental, git.rental, `${row.stake} b=${b} s=${s} rental`);
-                } else if (git.kind === "Consumable") {
+                } else if (git.kind === "Consumable" && it.shopType === "Consumable") {
                     assert.equal(it.item.id, git.key, `${row.stake} b=${b} s=${s} key`);
                 }
             }
@@ -94,6 +97,7 @@ test("Legendary jokers never appear in shop pool, Tier-2 vouchers gated, Ante 1 
     run.endRound();
     run.cashOut();
     assert.equal(run.state, "SHOP");
+    assert.ok(run.shop);
     assert.equal(run.shop.packs[0].id, "p_buffoon_normal_1");
     const anteVoucher = run.currentVoucher;
     assert.equal(run.shop.vouchers[0].id, anteVoucher);
@@ -103,7 +107,12 @@ test("Legendary jokers never appear in shop pool, Tier-2 vouchers gated, Ante 1 
     run.chips = 1000;
     run.endRound();
     run.cashOut();
-    assert.equal(run.shop.vouchers[0].id, anteVoucher, "voucher must persist across ante until bought or boss defeated");
+    assert.ok(run.shop);
+    assert.equal(
+        run.shop.vouchers[0].id,
+        anteVoucher,
+        "voucher must persist across ante until bought or boss defeated"
+    );
 });
 
 test("Showman allows duplicate jokers/consumables in pool", () => {

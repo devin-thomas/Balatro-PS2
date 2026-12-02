@@ -16,6 +16,11 @@ import {
     CHALLENGE_RULES as DATA_CHALLENGE_RULES,
 } from "balatro_data.js";
 
+// ---- src/engine/contracts.js ----
+function assertNever(value) {
+    throw new Error("Unexpected union variant: " + String(value));
+}
+
 // ---- src/engine/rng.js ----
 const _dvBuf = new ArrayBuffer(8);
 const _dv = new DataView(_dvBuf);
@@ -74,7 +79,7 @@ class LuaRandom {
         let cur = d;
         for (let i = 0; i < 4; i++) {
             const mLo = (1 << TW_SH[i]) >>> 0;
-            cur = cur * 3.14159265358979323846 + 2.7182818284590452354;
+            cur = cur * 3.141592653589793 + 2.718281828459045;
             _dv.setFloat64(0, cur, true);
             let uLo = _dv.getUint32(0, true);
             let uHi = _dv.getUint32(4, true);
@@ -105,7 +110,8 @@ class LuaRandom {
             const xLo = (slLo ^ zLo) >>> 0;
             const xHi = (slHi ^ zHi) >>> 0;
             const rshift = k - s; // 45, 30, 48, 39
-            let p1Lo, p1Hi;
+            let p1Lo = 0;
+            let p1Hi = 0;
             if (rshift >= 32) {
                 p1Lo = xHi >>> (rshift - 32);
                 p1Hi = 0;
@@ -163,8 +169,15 @@ class RngState {
     pseudoshuffle(arr, key) {
         const seedVal = this.pseudoseed(key);
         const lr = LuaRandom.seeded(seedVal);
-        if (arr.length > 0 && arr[0] && arr[0].sortId !== undefined) {
-            arr.sort((a, b) => a.sortId - b.sortId);
+        if (arr.length > 0) {
+            const first = (arr[0]);
+            if (first && first.sortId !== undefined) {
+                arr.sort((a, b) => {
+                    const sa = ((a)).sortId;
+                    const sb = ((b)).sortId;
+                    return sa - sb;
+                });
+            }
         }
         for (let i = arr.length - 1; i >= 1; i--) {
             const j = lr.randomRange(1, i + 1) - 1;
@@ -2308,7 +2321,7 @@ function getCurrentPool(run, spec) {
         poolKey = "Joker" + r + app;
         fallback = "j_joker";
     } else if (spec.type === "Consumable") {
-        const set = spec.set;
+        const set = spec.set || "Tarot";
         if (set === "Tarot") {
             for (let i = 0; i < TAROT_DEFS.length; i++) {
                 const id = TAROT_DEFS[i].id;
@@ -2319,7 +2332,7 @@ function getCurrentPool(run, spec) {
             for (let i = 0; i < PLANET_DEFS.length; i++) {
                 const m = PLANET_DEFS[i];
                 let add = (!banned || !banned[m.id]) && !isUsed(run, m.id, showman);
-                if (add && m.softlock) {
+                if (add && m.softlock && m.handType) {
                     const row = run.hands[m.handType];
                     add = !!(row && row.played > 0);
                 }
@@ -2586,7 +2599,9 @@ function useConsumableKey(run, key, targets, helpers) {
     } else if (key === "c_medium") {
         run.hand[tList[0]].seal = "Purple";
     } else if (key === "c_aura") {
-        run.hand[tList[0]].edition = pollEdition(run.rng, "aura", 1.0, true, true, run.editionRate);
+        run.hand[tList[0]].edition = (
+            pollEdition(run.rng, "aura", 1.0, true, true, run.editionRate)
+        );
     } else if (key === "c_sigil") {
         const suit = CHAR_TO_SUIT[["S", "H", "D", "C"][elementIndex(run.rng, "sigil", 4)]];
         run.hand.forEach(c => changeCardSuit(c, suit));
@@ -2669,20 +2684,22 @@ function useConsumableKey(run, key, targets, helpers) {
                 helpers.removeJokerAt(i);
             }
         }
-        if (chosen.id === "j_todo_list") {
-            rollToDoHand(run.rng, run.hands, null);
+        if (chosen) {
+            if (chosen.id === "j_todo_list") {
+                rollToDoHand(run.rng, run.hands, null);
+            }
+            const copy = Object.assign({}, chosen, {
+                sortId: run.nextSortId(),
+                uid: 0,
+                edition: chosen.edition === "negative" ? null : chosen.edition,
+                debuffed: chosen.perishTally === 0,
+                flipped: false,
+                state: Object.assign({}, chosen.state),
+            });
+            copy.uid = copy.sortId;
+            helpers.addUsed(copy.id);
+            helpers.addCopiedJoker(copy);
         }
-        const copy = Object.assign({}, chosen, {
-            sortId: run.nextSortId(),
-            uid: 0,
-            edition: chosen.edition === "negative" ? null : chosen.edition,
-            debuffed: chosen.perishTally === 0,
-            flipped: false,
-            state: Object.assign({}, chosen.state),
-        });
-        copy.uid = copy.sortId;
-        helpers.addUsed(copy.id);
-        helpers.addCopiedJoker(copy);
     } else if (key === "c_wheel_of_fortune") {
         if (run.rng.random("wheel_of_fortune") < run.probNormal / 4.0) {
             const pool = editionlessJokerSortIds(run).sort((a, b) => a - b);
@@ -2982,7 +2999,7 @@ function applyNewBlindChoiceTags(run) {
         if (tag.id === "tag_buffoon") { openPackKey(run, "p_buffoon_mega_1", "BLIND_SELECT"); return; }
         if (tag.id === "tag_boss") {
             run.bossRerolled = true;
-            run.bossChoice = getNewBoss(run.rng, run.bossesUsed, run.ante, 8);
+            run.bossChoice = getNewBoss(run.rng, run.bossesUsed, run.ante, 8, run.bannedKeys);
         }
     }
 }
@@ -3046,7 +3063,9 @@ function createCardForShop(run) {
         const key = createConsumableKey(run, set, "sho", false);
         return { shopType: "Consumable", item: createConsumableInstance(run, key), couponed: false };
     }
-    const enh = playingCardEnhanced ? rollFromPool(run, { type: "Enhanced", append: "sho" }) : null;
+    const enh = playingCardEnhanced
+        ? (rollFromPool(run, { type: "Enhanced", append: "sho" }))
+        : null;
     const fIdx = elementIndex(run.rng, "frontsho" + run.ante, 52);
     const front = cardFrontFromIndex(fIdx);
     const sortId = run.nextSortId();
@@ -3105,7 +3124,7 @@ function removeShopItemUsed(run, item) {
     else if (item.shopType === "Consumable") run.removeUsed(item.item.id);
 }
 function rerollShop(run) {
-    if (run.state !== "SHOP") return { ok: false, error: "Wrong state" };
+    if (run.state !== "SHOP" || !run.shop) return { ok: false, error: "Wrong state" };
     if (!run.canRerollShop()) return { ok: false, error: "Not enough money" };
     if (run.rerollCost > 0) run.dollars -= run.rerollCost;
     const finalFree = run.freeRerolls > 0;
@@ -3271,11 +3290,15 @@ function openPackKey(run, key, returnTo) {
 }
 function newStandardPackCard(run) {
     const enhanced = run.rng.random("stdset" + run.ante) > 0.6;
-    const enh = enhanced ? rollFromPool(run, { type: "Enhanced", append: "sta" }) : null;
+    const enh = enhanced
+        ? (rollFromPool(run, { type: "Enhanced", append: "sta" }))
+        : null;
     const fIdx = elementIndex(run.rng, "frontsta" + run.ante, 52);
     const front = cardFrontFromIndex(fIdx);
     const sortId = run.nextSortId();
-    const ed = pollEdition(run.rng, "standard_edition" + run.ante, 2.0, true, false, run.editionRate);
+    const ed = (
+        pollEdition(run.rng, "standard_edition" + run.ante, 2.0, true, false, run.editionRate)
+    );
     let seal = null;
     const sealPoll = run.rng.random("stdseal" + run.ante);
     if (sealPoll > 1.0 - 0.02 * 10.0) {
@@ -3352,7 +3375,8 @@ function openPack(run, key, returnTo) {
     if (meta.kind === "Arcana" || meta.kind === "Spectral") {
         const n = Math.min(run.deck.length, Math.max(0, run.handSize - run.hand.length));
         for (let i = 0; i < n; i++) {
-            run.hand.push(run.deck.pop());
+            const c = run.deck.pop();
+            if (c) run.hand.push(c);
         }
         sortCards(run.hand, run.handSort);
         run.pack.handDealt = true;
@@ -3428,6 +3452,7 @@ function skipPack(run) {
 }
 function finishPack(run) {
     const pack = run.pack;
+    if (!pack) return;
     run.pack = null;
     for (let i = 0; i < pack.items.length; i++) {
         const it = pack.items[i];
@@ -3438,8 +3463,10 @@ function finishPack(run) {
     if (pack.handDealt) {
         while (run.hand.length > 0) {
             const c = run.hand.shift();
-            c.selected = false;
-            run.deck.unshift(c);
+            if (c) {
+                c.selected = false;
+                run.deck.unshift(c);
+            }
         }
     }
     if (pack.returnTo === "SHOP") {
@@ -3458,22 +3485,24 @@ function leaveShop(run) {
             const ids = run.consumables.map(c => c.sortId).sort((a, b) => a - b);
             const pickSid = ids[elementIndex(run.rng, "perkeo", ids.length)];
             const chosen = run.consumables.find(c => c.sortId === pickSid);
-            run.consumableSlots += 1;
-            run.addUsed(chosen.id);
-            const sortId = run.nextSortId();
-            run.consumables.push({
-                uid: sortId,
-                sortId: sortId,
-                id: chosen.id,
-                name: chosen.name,
-                set: chosen.set,
-                cost: chosen.cost,
-                gx: chosen.gx,
-                gy: chosen.gy,
-                handType: chosen.handType,
-                negative: true,
-                extraValue: chosen.extraValue || 0,
-            });
+            if (chosen) {
+                run.consumableSlots += 1;
+                run.addUsed(chosen.id);
+                const sortId = run.nextSortId();
+                run.consumables.push({
+                    uid: sortId,
+                    sortId: sortId,
+                    id: chosen.id,
+                    name: chosen.name,
+                    set: chosen.set,
+                    cost: chosen.cost,
+                    gx: chosen.gx,
+                    gy: chosen.gy,
+                    handType: chosen.handType,
+                    negative: true,
+                    extraValue: chosen.extraValue || 0,
+                });
+            }
         }
     }
     if (run.shop) {
@@ -3502,17 +3531,19 @@ function sellJoker(run, idx) {
             if (others.length > 0 && run.jokers.length <= run.jokerSlots) {
                 const pickSid = others[elementIndex(run.rng, "invisible", others.length)];
                 const chosen = run.jokers.find(j => j.sortId === pickSid);
-                if (chosen.id === "j_todo_list") rollToDoHand(run.rng, run.hands, null);
-                const copy = Object.assign({}, chosen, {
-                    sortId: run.nextSortId(),
-                    uid: 0,
-                    edition: chosen.edition === "negative" ? null : chosen.edition,
-                    state: Object.assign({}, chosen.state),
-                });
-                copy.uid = copy.sortId;
-                if (copy.id === "j_invisible") copy.state.extra = 0;
-                run.addUsed(copy.id);
-                run.addCopiedJoker(copy);
+                if (chosen) {
+                    if (chosen.id === "j_todo_list") rollToDoHand(run.rng, run.hands, null);
+                    const copy = Object.assign({}, chosen, {
+                        sortId: run.nextSortId(),
+                        uid: 0,
+                        edition: chosen.edition === "negative" ? null : chosen.edition,
+                        state: Object.assign({}, chosen.state),
+                    });
+                    copy.uid = copy.sortId;
+                    if (copy.id === "j_invisible") copy.state.extra = 0;
+                    run.addUsed(copy.id);
+                    run.addCopiedJoker(copy);
+                }
             }
         }
     }
@@ -3970,8 +4001,8 @@ function buildChallengeDeck(challengeDef, nextSortId) {
     const out = [];
     for (let i = 0; i < specs.length; i++) {
         const sp = specs[i];
-        const suit = SUIT_BY_CODE[sp.suit] || sp.suit;
-        const rank = RANK_BY_CODE[sp.rank] || sp.rank;
+        const suit = (SUIT_BY_CODE[sp.suit] || sp.suit);
+        const rank = Number(RANK_BY_CODE[String(sp.rank)] || sp.rank);
         out.push(makeCard(rank, suit, nextSortId(), sp.opts));
     }
     return out;
@@ -3999,14 +4030,18 @@ const FALLBACK_RULE_TEXT_EN = {
     ch_m_consumable_slots: "#1# Consumable Slots",
     ch_m_hand_size: "#1# hand size",
 };
-function formatChallengeRuleText(rule, isCustom, locRuleMap, isEn) {
+function formatChallengeRuleText(rule, isCustom, locRuleMap) {
     const key = (isCustom ? "ch_c_" : "ch_m_") + rule.id;
     let raw = null;
     if (locRuleMap && locRuleMap[key]) {
         const entry = locRuleMap[key];
-        const arr = isEn
-            ? (entry.en || entry.text_en || entry.desc_en)
-            : (entry.pt || entry.text || entry.desc);
+        let arr;
+        if (Array.isArray(entry)) {
+            arr = entry;
+        } else {
+            const obj = (entry);
+            arr = obj.en || obj.text || obj.desc;
+        }
         if (arr && arr.length > 0) raw = arr.join(" ");
     }
     if (!raw) raw = FALLBACK_RULE_TEXT_EN[key] || rule.id;
@@ -4074,22 +4109,6 @@ const DECK_UNLOCK_DESC_EN = {
     b_plasma: ["Win a run with any deck", "on at least", "Blue Stake difficulty"],
     b_erratic: ["Win a run with any deck", "on at least", "Orange Stake difficulty"],
 };
-const DECK_UNLOCK_DESC_PT = {
-    b_blue: ["Descubra pelo menos", "20 itens de", "sua colecao"],
-    b_yellow: ["Descubra pelo menos", "50 itens de", "sua colecao"],
-    b_green: ["Descubra pelo menos", "75 itens de", "sua colecao"],
-    b_black: ["Descubra pelo menos", "100 itens de", "sua colecao"],
-    b_magic: ["Venca com", "Baralho Vermelho", "em qualquer aposta"],
-    b_nebula: ["Venca com", "Baralho Azul", "em qualquer aposta"],
-    b_ghost: ["Venca com", "Baralho Amarelo", "em qualquer aposta"],
-    b_abandoned: ["Venca com", "Baralho Verde", "em qualquer aposta"],
-    b_checkered: ["Venca com", "Baralho Preto", "em qualquer aposta"],
-    b_zodiac: ["Venca com qualquer baralho", "pelo menos na", "Aposta Vermelha"],
-    b_painted: ["Venca com qualquer baralho", "pelo menos na", "Aposta Verde"],
-    b_anaglyph: ["Venca com qualquer baralho", "pelo menos na", "Aposta Preta"],
-    b_plasma: ["Venca com qualquer baralho", "pelo menos na", "Aposta Azul"],
-    b_erratic: ["Venca com qualquer baralho", "pelo menos na", "Aposta Laranja"],
-};
 function defaultStats() {
     return {
         losses: 0,
@@ -4127,35 +4146,42 @@ function createEmptyProfile(name) {
     };
 }
 function normalizeProfile(raw, fallbackName) {
-    const p = createEmptyProfile(raw && raw.name ? String(raw.name) : fallbackName);
-    if (!raw || typeof raw !== "object") return p;
-    p.allUnlocked = !!raw.allUnlocked;
+    const rawObj = (raw && typeof raw === "object") ? (raw) : null;
+    const p = createEmptyProfile(rawObj && rawObj.name ? String(rawObj.name) : fallbackName);
+    if (!rawObj) return p;
+    p.allUnlocked = !!rawObj.allUnlocked;
     const copyNumMap = (src, dst) => {
         if (!src || typeof src !== "object") return;
-        const keys = Object.keys(src);
+        const srcObj = (src);
+        const keys = Object.keys(srcObj);
         for (let i = 0; i < keys.length; i++) {
             const k = keys[i];
-            if (typeof src[k] === "number" && src[k] > 0) dst[k] = Math.min(8, Math.floor(src[k]));
+            const val = srcObj[k];
+            if (typeof val === "number" && val > 0) dst[k] = Math.min(8, Math.floor(val));
         }
     };
     const copyBoolMap = (src, dst) => {
         if (!src || typeof src !== "object") return;
-        const keys = Object.keys(src);
+        const srcObj = (src);
+        const keys = Object.keys(srcObj);
         for (let i = 0; i < keys.length; i++) {
-            if (src[keys[i]]) dst[keys[i]] = true;
+            if (srcObj[keys[i]]) dst[keys[i]] = true;
         }
     };
-    copyBoolMap(raw.unlocked, p.unlocked);
-    copyBoolMap(raw.discovered, p.discovered);
-    copyNumMap(raw.deckWins, p.deckWins);
-    copyNumMap(raw.jokerWins, p.jokerWins);
-    copyBoolMap(raw.challengesCompleted, p.challengesCompleted);
-    if (raw.stats && typeof raw.stats === "object") {
+    copyBoolMap(rawObj.unlocked, p.unlocked);
+    copyBoolMap(rawObj.discovered, p.discovered);
+    copyNumMap(rawObj.deckWins, p.deckWins);
+    copyNumMap(rawObj.jokerWins, p.jokerWins);
+    copyBoolMap(rawObj.challengesCompleted, p.challengesCompleted);
+    if (rawObj.stats && typeof rawObj.stats === "object") {
+        const rawStats = (rawObj.stats);
+        const dstStats = ((p.stats));
         const sk = Object.keys(p.stats);
         for (let i = 0; i < sk.length; i++) {
             const k = sk[i];
-            if (typeof raw.stats[k] === "number" && isFinite(raw.stats[k])) {
-                p.stats[k] = raw.stats[k];
+            const val = rawStats[k];
+            if (typeof val === "number" && isFinite(val)) {
+                dstStats[k] = val;
             }
         }
     }
@@ -4166,8 +4192,6 @@ function createDefaultSaveData() {
         version: SAVE_VERSION,
         activeProfile: 0,
         settings: {
-            lang: "EN",
-            crt: true,
             gameSpeed: 1,
             musicOn: true,
             sfxOn: true,
@@ -4184,21 +4208,23 @@ function createDefaultSaveData() {
 function normalizeSaveData(raw) {
     const d = createDefaultSaveData();
     if (!raw || typeof raw !== "object") return d;
-    if (typeof raw.activeProfile === "number") {
-        d.activeProfile = Math.max(0, Math.min(2, Math.floor(raw.activeProfile)));
+    const rawObj = (raw);
+    if (typeof rawObj.activeProfile === "number") {
+        d.activeProfile = Math.max(0, Math.min(2, Math.floor(rawObj.activeProfile)));
     }
-    if (raw.settings && typeof raw.settings === "object") {
-        if (raw.settings.lang === "PT-BR" || raw.settings.lang === "EN") d.settings.lang = raw.settings.lang;
-        if (typeof raw.settings.crt === "boolean") d.settings.crt = raw.settings.crt;
-        if ([1, 2, 4].indexOf(raw.settings.gameSpeed) !== -1) d.settings.gameSpeed = raw.settings.gameSpeed;
-        if (typeof raw.settings.musicOn === "boolean") d.settings.musicOn = raw.settings.musicOn;
-        if (typeof raw.settings.sfxOn === "boolean") d.settings.sfxOn = raw.settings.sfxOn;
-        if (typeof raw.settings.highContrast === "boolean") d.settings.highContrast = raw.settings.highContrast;
-        if (typeof raw.settings.showRunStickers === "boolean") d.settings.showRunStickers = raw.settings.showRunStickers;
+    if (rawObj.settings && typeof rawObj.settings === "object") {
+        const rs = (rawObj.settings);
+        if (typeof rs.gameSpeed === "number" && [1, 2, 4].indexOf(rs.gameSpeed) !== -1) {
+            d.settings.gameSpeed = rs.gameSpeed;
+        }
+        if (typeof rs.musicOn === "boolean") d.settings.musicOn = rs.musicOn;
+        if (typeof rs.sfxOn === "boolean") d.settings.sfxOn = rs.sfxOn;
+        if (typeof rs.highContrast === "boolean") d.settings.highContrast = rs.highContrast;
+        if (typeof rs.showRunStickers === "boolean") d.settings.showRunStickers = rs.showRunStickers;
     }
-    if (Array.isArray(raw.profiles)) {
+    if (Array.isArray(rawObj.profiles)) {
         for (let i = 0; i < 3; i++) {
-            d.profiles[i] = normalizeProfile(raw.profiles[i], "P" + (i + 1));
+            d.profiles[i] = normalizeProfile(rawObj.profiles[i], "P" + (i + 1));
         }
     }
     return d;
@@ -4622,12 +4648,15 @@ let mcDriversAttempted = false;
 function ensureMemoryCardDrivers() {
     if (mcDriversAttempted) return;
     mcDriversAttempted = true;
-    if (typeof IOP !== "undefined" && IOP && typeof IOP.loadModule === "function") {
-        const mods = ["sio2man", "mcman", "mcserv"];
-        for (let i = 0; i < mods.length; i++) {
-            try {
-                IOP.loadModule(mods[i]);
-            } catch (_e) {
+    if (typeof IOP !== "undefined" && IOP) {
+        const iopDyn = ((IOP));
+        if (typeof iopDyn.loadModule === "function") {
+            const mods = ["sio2man", "mcman", "mcserv"];
+            for (let i = 0; i < mods.length; i++) {
+                try {
+                    iopDyn.loadModule(mods[i]);
+                } catch (_e) {
+                }
             }
         }
     }
@@ -4637,13 +4666,14 @@ function ensureMemoryCardDrivers() {
 }
 function tryReadFileStd(path) {
     if (typeof std === "undefined" || !std) return null;
+    const stdDyn = ((std));
     try {
-        if (typeof std.loadFile === "function") {
-            const text = std.loadFile(path);
+        if (typeof stdDyn.loadFile === "function") {
+            const text = stdDyn.loadFile(path);
             if (text && text.length > 0) return text;
         }
-        if (typeof std.open === "function") {
-            const f = std.open(path, "r");
+        if (typeof stdDyn.open === "function") {
+            const f = stdDyn.open(path, "r");
             if (f) {
                 const text = f.readAsString ? f.readAsString() : null;
                 if (f.close) f.close();
@@ -4665,18 +4695,20 @@ function ensureDirForFile(path) {
     return mkRes;
 }
 function tryWriteFileStd(path, content, diagErrOut) {
-    if (typeof std === "undefined" || !std || typeof std.open !== "function") return false;
+    if (typeof std === "undefined" || !std) return false;
+    const stdDyn = ((std));
+    if (typeof stdDyn.open !== "function") return false;
     try {
         const mkRes = ensureDirForFile(path);
         const errObj = {};
-        const f = std.open(path, "w", errObj);
+        const f = stdDyn.open(path, "w", errObj);
         if (!f) {
             if (diagErrOut) diagErrOut.push(path + ":mkdir=" + mkRes + ",errno=" + errObj.errno);
             return false;
         }
         f.puts(content);
         if (typeof f.flush === "function") f.flush();
-        f.close();
+        if (f.close) f.close();
         return true;
     } catch (e) {
         if (diagErrOut) diagErrOut.push(path + ":ex=" + e);
@@ -4690,7 +4722,7 @@ function loadSaveData() {
         const raw = tryReadFileStd(path);
         if (raw) {
             try {
-                const parsed = JSON.parse(raw);
+                const parsed = (JSON.parse(raw));
                 lastSaveStatus = i < 2 ? "MC0" : "MC1";
                 return normalizeSaveData(parsed);
             } catch (_e) {
@@ -4740,7 +4772,7 @@ class BalatroRun {
         const o = opts || {};
         const seed = (o.seed && String(o.seed).trim()) ? String(o.seed).trim().toUpperCase() : generateRandomSeed();
         const challengeDef = o.challengeId ? (CHALLENGE_BY_ID[o.challengeId] || null) : null;
-        const deckKey = challengeDef ? "b_challenge" : (DECK_BY_ID[o.deckKey] ? o.deckKey : "b_red");
+        const deckKey = challengeDef ? "b_challenge" : (o.deckKey && DECK_BY_ID[o.deckKey] ? o.deckKey : "b_red");
         const stakeLevel = challengeDef ? 1 : Math.max(1, Math.min(8, o.stakeLevel || 1));
         this.seed = seed;
         this.rng = new RngState(seed);
@@ -4755,7 +4787,6 @@ class BalatroRun {
         this.onEvent = typeof o.onEvent === "function" ? o.onEvent : null;
         this.inflationCount = 0;
         this.everHadFiveOrMoreJokers = false;
-        this.heartsPlayedThisRound = 0;
         this.challengeRules = Object.create(null);
         this.bannedKeys = Object.create(null);
         const modOverrides = Object.create(null);
@@ -4765,24 +4796,26 @@ class BalatroRun {
                 const r = cust[i];
                 if (r.id === "no_reward_specific") {
                     if (!this.challengeRules.noRewardSpecific) this.challengeRules.noRewardSpecific = Object.create(null);
-                    this.challengeRules.noRewardSpecific[r.value] = true;
+                    if (typeof r.value === "string" && this.challengeRules.noRewardSpecific) {
+                        this.challengeRules.noRewardSpecific[r.value] = true;
+                    }
                 } else if (r.id === "no_reward") this.challengeRules.noReward = true;
                 else if (r.id === "no_extra_hand_money") this.challengeRules.noExtraHandMoney = true;
                 else if (r.id === "no_interest") this.challengeRules.noInterest = true;
                 else if (r.id === "chips_dollar_cap") this.challengeRules.chipsDollarCap = true;
-                else if (r.id === "flipped_cards") this.challengeRules.flippedCards = r.value || 4;
-                else if (r.id === "minus_hand_size_per_X_dollar") this.challengeRules.minusHandSizePerXDollar = r.value || 5;
+                else if (r.id === "flipped_cards") this.challengeRules.flippedCards = Number(r.value) || 4;
+                else if (r.id === "minus_hand_size_per_X_dollar") this.challengeRules.minusHandSizePerXDollar = Number(r.value) || 5;
                 else if (r.id === "all_eternal") this.challengeRules.allEternal = true;
                 else if (r.id === "debuff_played_cards") this.challengeRules.debuffPlayedCards = true;
-                else if (r.id === "set_eternal_ante") this.challengeRules.setEternalAnte = r.value || 4;
-                else if (r.id === "set_joker_slots_ante") this.challengeRules.setJokerSlotsAnte = r.value || 4;
+                else if (r.id === "set_eternal_ante") this.challengeRules.setEternalAnte = Number(r.value) || 4;
+                else if (r.id === "set_joker_slots_ante") this.challengeRules.setJokerSlotsAnte = Number(r.value) || 4;
                 else if (r.id === "inflation") this.challengeRules.inflation = true;
                 else if (r.id === "no_shop_jokers") this.challengeRules.noShopJokers = true;
-                else if (r.id === "discard_cost") this.challengeRules.discardCost = r.value || 1;
+                else if (r.id === "discard_cost") this.challengeRules.discardCost = Number(r.value) || 1;
             }
             const mods = challengeDef.rules.modifiers || [];
             for (let i = 0; i < mods.length; i++) {
-                modOverrides[mods[i].id] = mods[i].value;
+                modOverrides[mods[i].id] = Number(mods[i].value);
             }
         }
         if (challengeDef && challengeDef.restrictions) {
@@ -4943,20 +4976,6 @@ class BalatroRun {
         this.ancientSuit = null;
         this.resetAncientCard();
         this.resetCastleCard();
-        if (params.checkered) {
-            for (let i = 0; i < this.deck.length; i++) {
-                const c = this.deck[i];
-                if (c.suit === "Clubs") {
-                    if (!c.origSuit) c.origSuit = "Clubs";
-                    c.suit = "Spades";
-                    c.row = 3;
-                } else if (c.suit === "Diamonds") {
-                    if (!c.origSuit) c.origSuit = "Diamonds";
-                    c.suit = "Hearts";
-                    c.row = 0;
-                }
-            }
-        }
         for (let i = 0; i < params.consumables.length; i++) {
             this.addConsumable(params.consumables[i]);
         }
@@ -5251,13 +5270,13 @@ class BalatroRun {
                 this.discardsLeft = 0;
             } else if (ev.type === "create_marble_stone") {
                 const fIdx = elementIndex(this.rng, "marb_fr" + this.ante, 52);
-                const front = cardFrontFromIndexSafe(fIdx);
+                const front = cardFrontFromIndex(fIdx);
                 this.playingCardCounter += 1;
                 const card = makeCard(front.rank, front.suit, this.nextSortId(), { enhancement: "m_stone" });
                 this.deck.unshift(card);
             } else if (ev.type === "create_certificate") {
                 const fIdx = elementIndex(this.rng, "cert_fr" + this.ante, 52);
-                const front = cardFrontFromIndexSafe(fIdx);
+                const front = cardFrontFromIndex(fIdx);
                 const sPoll = this.rng.random("certsl" + this.ante);
                 let seal = "Purple";
                 if (sPoll > 0.75) seal = "Red";
@@ -5347,6 +5366,7 @@ class BalatroRun {
         const pareidolia = findJoker(this.jokers, "j_pareidolia");
         for (let i = 0; i < space; i++) {
             const card = this.deck.pop();
+            if (!card) break;
             card.selected = false;
             card.faceDown = stayFlippedByBlind(
                 blind, this.rng, card, this.handsPlayedRound, this.discardsUsedRound, this.probNormal, pareidolia
@@ -5408,9 +5428,11 @@ class BalatroRun {
             this.handSize += 1;
             if (this.deck.length > 0) {
                 const card = this.deck.pop();
-                card.selected = false;
-                this.hand.push(card);
-                sortCards(this.hand, this.handSort);
+                if (card) {
+                    card.selected = false;
+                    this.hand.push(card);
+                    sortCards(this.hand, this.handSort);
+                }
             }
         }
         [this.deck, this.hand, this.discardPile].forEach(arr => {
@@ -5683,6 +5705,7 @@ class BalatroRun {
         }
         this.unusedDiscards += this.discardsLeft;
         const blind = this.activeBlind;
+        if (!blind) return;
         const blindProto = blind.proto;
         const blindDisabled = blind.disabled;
         const defeatedAnte = this.ante;
@@ -5782,9 +5805,11 @@ class BalatroRun {
         });
         while (this.hand.length > 0) {
             const c = this.hand.shift();
-            c.faceDown = false;
-            c.selected = false;
-            this.discardPile.push(c);
+            if (c) {
+                c.faceDown = false;
+                c.selected = false;
+                this.discardPile.push(c);
+            }
         }
         if (blindProto.isBoss) {
             this.ante += 1;
@@ -5927,32 +5952,22 @@ class BalatroRun {
     getJokerSellValue(j) { return jokerSellCost(j, this.discountPercent); }
     getConsumableSellValue(c) { return consumableSellValue(this, c); }
 }
-function cardFrontFromIndexSafe(idx) {
-    const SUITS_PROTO = ["Clubs", "Diamonds", "Hearts", "Spades"];
-    const RANKS_PROTO = [2, 3, 4, 5, 6, 7, 8, 9, 14, 11, 13, 12, 10];
-    return {
-        suit: SUITS_PROTO[Math.floor(idx / 13)],
-        rank: RANKS_PROTO[idx % 13],
-    };
-}
 
 // ---- src/ui/renderer.js ----
-const UI_TITLE      = 0;
-const UI_NEW_RUN    = 1;
-const UI_OPTIONS    = 2;
+const UI_TITLE = 0;
+const UI_NEW_RUN = 1;
+const UI_OPTIONS = 2;
 const UI_COLLECTION = 3;
-const UI_IN_RUN     = 4;
-const UI_PAUSE      = 5;
-const UI_RUN_INFO   = 6;
-const UI_DECK_VIEW  = 7;
-const UI_PROFILE    = 8;
+const UI_IN_RUN = 4;
+const UI_PAUSE = 5;
+const UI_RUN_INFO = 6;
+const UI_DECK_VIEW = 7;
+const UI_PROFILE = 8;
 const ui = {
     screen: UI_TITLE,
     prevScreen: UI_TITLE,
     run: null,
-    lang: "EN",
-    gameSpeed: 1,      // 1, 2, 4
-    crtEnabled: false,
+    gameSpeed: 1, // 1, 2, 4
     musicEnabled: true,
     sfxEnabled: true,
     highContrast: false,
@@ -5964,9 +5979,9 @@ const ui = {
     profileConfirmReset: false,
     unlockToasts: [],
     titleCursor: 0,
-    newRunTab: 0,      // 0=Standard, 1=Challenges
+    newRunTab: 0, // 0=Standard, 1=Challenges
     challengeIdx: 0,
-    setupRow: 0,       // 0=Deck, 1=Stake, 2=Seed, 3=Start
+    setupRow: 0, // 0=Deck, 1=Stake, 2=Seed, 3=Start
     selectedDeckIdx: 0,
     selectedStakeLevel: 1,
     seededMode: false,
@@ -5979,16 +5994,16 @@ const ui = {
     colScroll: 0,
     runInfoTab: 0,
     deckViewTab: 0,
-    focusZone: 0,      // Table: 0=Hand, 1=Jokers, 2=Consumables, 3=Deck
+    focusZone: 0, // Table: 0=Hand, 1=Jokers, 2=Consumables, 3=Deck
     handCursor: 0,
     jokerCursor: 0,
     consCursor: 0,
     reorderMode: false,
-    shopFocus: 0,      // Shop: 0=Cards, 1=Voucher, 2=Packs, 3=OwnedJokers, 4=OwnedCons
+    shopFocus: 0, // Shop: 0=Cards, 1=Voucher, 2=Packs, 3=OwnedJokers, 4=OwnedCons
     shopCardCursor: 0,
     shopVoucherCursor: 0,
     shopPackCursor: 0,
-    packFocus: 0,      // Pack: 0=PackItems, 1=DealtHand
+    packFocus: 0, // Pack: 0=PackItems, 1=DealtHand
     packCursor: 0,
     bannerText: "",
     bannerColor: null,
@@ -5999,18 +6014,34 @@ const ui = {
     bgTime: 0.0,
     currentBgmName: "",
 };
-if (typeof Screen !== "undefined") {
-    Screen.setParam(Screen.DEPTH_TEST_ENABLE, false);
+const athenaScreen =
+    typeof Screen !== "undefined"
+        ? (
+(Screen)
+          )
+        : undefined;
+if (athenaScreen) {
+    athenaScreen.setParam(athenaScreen.DEPTH_TEST_ENABLE, false);
 }
 if (typeof Sound !== "undefined") {
     Sound.setVolume(100);
+}
+function clearScreen(color) {
+    if (athenaScreen && athenaScreen.clear) {
+        athenaScreen.clear(color);
+    }
+}
+function flipScreen() {
+    if (athenaScreen && athenaScreen.flip) {
+        athenaScreen.flip();
+    }
 }
 let nextSfxCh = 0;
 function loadSfxSafe(name) {
     if (typeof Sound === "undefined" || !Sound.Sfx) return null;
     try {
         return Sound.Sfx("sounds/" + name + ".adp");
-    } catch (e) {
+    } catch (_e) {
         return null;
     }
 }
@@ -6054,17 +6085,17 @@ function playSfx(key) {
         const ch = nextSfxCh;
         nextSfxCh = (nextSfxCh + 1) % 8;
         s.play(ch);
-    } catch (e) {}
+    } catch (_e) {}
 }
 function playMusic(filename) {
     if (!ui.musicEnabled) return;
-    const key = (filename && filename.indexOf("music4") !== -1) ? "music4" : "music1";
+    const key = filename && filename.indexOf("music4") !== -1 ? "music4" : "music1";
     if (ui.currentBgmName === key) return;
     if (SFX[key]) {
         try {
             SFX[key].play(20);
             ui.currentBgmName = key;
-        } catch (e) {}
+        } catch (_e) {}
     }
 }
 function stopMusic() {
@@ -6072,41 +6103,52 @@ function stopMusic() {
     if (SFX.silence) {
         try {
             SFX.silence.play(20);
-        } catch (e) {}
+        } catch (_e) {}
     }
 }
-const font = (typeof Font !== "undefined")
-    ? new Font("fonts/m6x11plus.ttf")
-    : { scale: 0.65, color: null, align: 0, dropshadow: 0, getTextSize: () => ({ width: 40, height: 14 }), print: () => {} };
+const font =
+    typeof Font !== "undefined"
+        ? new ((Font))("fonts/m6x11plus.ttf")
+        : {
+              scale: 0.65,
+              color: null,
+              align: 0,
+              dropshadow: 0,
+              getTextSize: () => ({ width: 40, height: 14 }),
+              print: () => {},
+          };
 if (font) {
     font.dropshadow = 0.0;
     font.scale = 0.65;
-    if (font.getTextSize) {
-        font.getTextSize("ãáâàéêíóôõúçÃÁÂÀÉÊÍÓÔÕÚÇ");
-    }
 }
 function mkCol(r, g, b, a) {
-    if (typeof Color !== "undefined" && Color.new) {
-        return Color.new(r, g, b, a);
+    const colorApi =
+        typeof Color !== "undefined"
+            ? (
+(Color)
+              )
+            : null;
+    if (colorApi && colorApi.new) {
+        return colorApi.new(r, g, b, a);
     }
     return { r, g, b, a };
 }
-const COL_WHITE        = mkCol(255, 255, 255, 128);
-const COL_BLACK        = mkCol(12, 16, 18, 128);
-const COL_HUD_BG       = mkCol(26, 35, 39, 128);
-const COL_HUD_BORDER   = mkCol(217, 130, 43, 128);
-const COL_HUD_BOX      = mkCol(40, 52, 58, 128);
-const COL_HUD_WELL     = mkCol(18, 24, 27, 128);
-const COL_DARK_PANEL   = mkCol(26, 35, 39, 125);
-const COL_INNER_PANEL  = mkCol(38, 50, 56, 125);
-const COL_FELT_TRAY    = mkCol(14, 30, 25, 64);
-const COL_MODAL_SCRIM  = mkCol(6, 10, 14, 106);
-const COL_BAR_BG       = mkCol(14, 18, 22, 126);
-const COL_CARD_WHITE   = mkCol(248, 246, 240, 128);
-const COL_CARD_DIM     = mkCol(140, 138, 134, 128);
-const COL_CARD_FOIL    = mkCol(216, 232, 255, 128);
-const COL_CARD_HOLO    = mkCol(252, 218, 248, 128);
-const COL_CARD_NEG     = mkCol(46, 54, 88, 128);
+const COL_WHITE = mkCol(255, 255, 255, 128);
+const COL_BLACK = mkCol(12, 16, 18, 128);
+const COL_HUD_BG = mkCol(26, 35, 39, 128);
+const COL_HUD_BORDER = mkCol(217, 130, 43, 128);
+const COL_HUD_BOX = mkCol(40, 52, 58, 128);
+const COL_HUD_WELL = mkCol(18, 24, 27, 128);
+const COL_DARK_PANEL = mkCol(26, 35, 39, 125);
+const COL_INNER_PANEL = mkCol(38, 50, 56, 125);
+const COL_FELT_TRAY = mkCol(14, 30, 25, 64);
+const COL_MODAL_SCRIM = mkCol(6, 10, 14, 106);
+const COL_BAR_BG = mkCol(14, 18, 22, 126);
+const COL_CARD_WHITE = mkCol(248, 246, 240, 128);
+const COL_CARD_DIM = mkCol(140, 138, 134, 128);
+const COL_CARD_FOIL = mkCol(216, 232, 255, 128);
+const COL_CARD_HOLO = mkCol(252, 218, 248, 128);
+const COL_CARD_NEG = mkCol(46, 54, 88, 128);
 const COL_CARD_POLY_CYCLE = [
     mkCol(255, 224, 230, 128),
     mkCol(255, 244, 212, 128),
@@ -6115,47 +6157,46 @@ const COL_CARD_POLY_CYCLE = [
     mkCol(234, 222, 255, 128),
     mkCol(255, 222, 248, 128),
 ];
-const COL_GLASS_BACK   = mkCol(186, 226, 248, 68);
-const COL_CHIPS        = mkCol(0, 157, 255, 128);
-const COL_MULT         = mkCol(254, 95, 85, 128);
-const COL_GOLD         = mkCol(243, 183, 27, 128);
-const COL_BIG_BLIND    = mkCol(184, 134, 11, 128);
-const COL_BOSS_BLIND   = mkCol(180, 68, 48, 128);
-const COL_GREEN        = mkCol(68, 168, 110, 128);
-const COL_PURPLE       = mkCol(138, 102, 224, 128);
-const COL_ORANGE       = mkCol(255, 154, 0, 128);
-const COL_GRAY         = mkCol(165, 175, 182, 128);
-const COL_DIM          = mkCol(90, 102, 108, 128);
-const COL_SHADOW       = mkCol(0, 0, 0, 82);
-const COL_CRT_LINE     = mkCol(0, 0, 0, 22);
-const COL_SLOT_DASH    = mkCol(60, 74, 80, 96);
-const COL_SUIT_SPADES    = mkCol(56, 74, 108, 128);
-const COL_SUIT_HEARTS    = mkCol(235, 68, 68, 128);
-const COL_SUIT_CLUBS     = mkCol(38, 140, 104, 128);
-const COL_SUIT_DIAMONDS  = mkCol(244, 152, 42, 128);
+const COL_GLASS_BACK = mkCol(186, 226, 248, 68);
+const COL_CHIPS = mkCol(0, 157, 255, 128);
+const COL_MULT = mkCol(254, 95, 85, 128);
+const COL_GOLD = mkCol(243, 183, 27, 128);
+const COL_BIG_BLIND = mkCol(184, 134, 11, 128);
+const COL_BOSS_BLIND = mkCol(180, 68, 48, 128);
+const COL_GREEN = mkCol(68, 168, 110, 128);
+const COL_PURPLE = mkCol(138, 102, 224, 128);
+const COL_ORANGE = mkCol(255, 154, 0, 128);
+const COL_GRAY = mkCol(165, 175, 182, 128);
+const COL_DIM = mkCol(90, 102, 108, 128);
+const COL_SHADOW = mkCol(0, 0, 0, 82);
+const COL_SLOT_DASH = mkCol(60, 74, 80, 96);
+const COL_SUIT_SPADES = mkCol(56, 74, 108, 128);
+const COL_SUIT_HEARTS = mkCol(235, 68, 68, 128);
+const COL_SUIT_CLUBS = mkCol(38, 140, 104, 128);
+const COL_SUIT_DIAMONDS = mkCol(244, 152, 42, 128);
 const COL_SUIT_DIAMONDS_DK = mkCol(198, 92, 12, 128);
 const COL_SUIT_SPADES_LT = mkCol(120, 168, 245, 128);
-const COL_SUIT_CLUBS_LT  = mkCol(78, 198, 152, 128);
-const COL_HC_SPADES      = mkCol(79, 49, 185, 128);
-const COL_HC_SPADES_LT   = mkCol(152, 132, 240, 128);
-const COL_HC_HEARTS      = mkCol(248, 59, 47, 128);
-const COL_HC_CLUBS       = mkCol(0, 142, 230, 128);
-const COL_HC_CLUBS_DK    = mkCol(0, 114, 196, 128);
-const COL_HC_DIAMONDS    = mkCol(226, 144, 0, 128);
+const COL_SUIT_CLUBS_LT = mkCol(78, 198, 152, 128);
+const COL_HC_SPADES = mkCol(79, 49, 185, 128);
+const COL_HC_SPADES_LT = mkCol(152, 132, 240, 128);
+const COL_HC_HEARTS = mkCol(248, 59, 47, 128);
+const COL_HC_CLUBS = mkCol(0, 142, 230, 128);
+const COL_HC_CLUBS_DK = mkCol(0, 114, 196, 128);
+const COL_HC_DIAMONDS = mkCol(226, 144, 0, 128);
 const COL_HC_DIAMONDS_DK = mkCol(196, 108, 0, 128);
 const COL_CARD_PLAYED_BG = mkCol(58, 66, 72, 128);
 const COL_CARD_PLAYED_FG = mkCol(118, 126, 132, 128);
-const COL_ENH_GLASS      = mkCol(160, 224, 248, 128);
-const COL_ENH_STEEL      = mkCol(164, 174, 186, 128);
-const COL_ENH_STONE      = mkCol(124, 132, 140, 128);
-const COL_ENH_GOLD_BG    = mkCol(250, 228, 134, 128);
-const TEX_NORMAL       = mkCol(128, 128, 128, 128);
-const TEX_DIMMED       = mkCol(64, 64, 70, 128);
-const TEX_FOIL         = mkCol(104, 144, 196, 128);
-const TEX_HOLO         = mkCol(182, 104, 172, 128);
-const TEX_POLY         = mkCol(175, 160, 100, 128);
-const TEX_NEGATIVE     = mkCol(58, 72, 124, 128);
-const TEX_POLY_CYCLE   = [
+const COL_ENH_GLASS = mkCol(160, 224, 248, 128);
+const COL_ENH_STEEL = mkCol(164, 174, 186, 128);
+const COL_ENH_STONE = mkCol(124, 132, 140, 128);
+const COL_ENH_GOLD_BG = mkCol(250, 228, 134, 128);
+const TEX_NORMAL = mkCol(128, 128, 128, 128);
+const TEX_DIMMED = mkCol(64, 64, 70, 128);
+const TEX_FOIL = mkCol(104, 144, 196, 128);
+const TEX_HOLO = mkCol(182, 104, 172, 128);
+const TEX_POLY = mkCol(175, 160, 100, 128);
+const TEX_NEGATIVE = mkCol(58, 72, 124, 128);
+const TEX_POLY_CYCLE = [
     mkCol(182, 124, 136, 128),
     mkCol(182, 166, 106, 128),
     mkCol(116, 178, 132, 128),
@@ -6163,12 +6204,12 @@ const TEX_POLY_CYCLE   = [
     mkCol(148, 120, 190, 128),
     mkCol(186, 118, 172, 128),
 ];
-const COL_ED_FOIL_RIM    = mkCol(120, 200, 255, 128);
-const COL_ED_FOIL_SHINE  = mkCol(175, 228, 255, 50);
-const COL_ED_HOLO_RIM    = mkCol(255, 102, 204, 128);
-const COL_ED_HOLO_SHINE  = mkCol(255, 132, 210, 52);
-const COL_ED_NEG_RIM     = mkCol(96, 178, 255, 128);
-const COL_ED_NEG_SHINE   = mkCol(70, 128, 220, 54);
+const COL_ED_FOIL_RIM = mkCol(120, 200, 255, 128);
+const COL_ED_FOIL_SHINE = mkCol(175, 228, 255, 50);
+const COL_ED_HOLO_RIM = mkCol(255, 102, 204, 128);
+const COL_ED_HOLO_SHINE = mkCol(255, 132, 210, 52);
+const COL_ED_NEG_RIM = mkCol(96, 178, 255, 128);
+const COL_ED_NEG_SHINE = mkCol(70, 128, 220, 54);
 const COL_ED_POLY_RIM_CYCLE = [
     mkCol(255, 104, 118, 128),
     mkCol(255, 202, 72, 128),
@@ -6185,69 +6226,70 @@ const COL_ED_POLY_SHINE_CYCLE = [
     mkCol(186, 140, 255, 54),
     mkCol(255, 140, 230, 54),
 ];
-const BG_LAYER2_COL    = mkCol(128, 128, 128, 56);
-const BG_LAYER3_COL    = mkCol(128, 128, 128, 36);
+const BG_LAYER2_COL = mkCol(128, 128, 128, 56);
+const BG_LAYER3_COL = mkCol(128, 128, 128, 36);
 const RARITY_COLORS = [
-    COL_CHIPS,    // 1 Common
-    COL_GREEN,    // 2 Uncommon
-    COL_MULT,     // 3 Rare
-    COL_PURPLE,   // 4 Legendary
+    COL_CHIPS, // 1 Common
+    COL_GREEN, // 2 Uncommon
+    COL_MULT, // 3 Rare
+    COL_PURPLE, // 4 Legendary
 ];
 const STAKE_COLORS = [
-    COL_WHITE,    // 1 White
-    COL_MULT,     // 2 Red
-    COL_GREEN,    // 3 Green
-    COL_GRAY,     // 4 Black
-    COL_CHIPS,    // 5 Blue
-    COL_PURPLE,   // 6 Purple
-    COL_ORANGE,   // 7 Orange
-    COL_GOLD,     // 8 Gold
+    COL_WHITE, // 1 White
+    COL_MULT, // 2 Red
+    COL_GREEN, // 3 Green
+    COL_GRAY, // 4 Black
+    COL_CHIPS, // 5 Blue
+    COL_PURPLE, // 6 Purple
+    COL_ORANGE, // 7 Orange
+    COL_GOLD, // 8 Gold
 ];
-const DECK_SRC_W   = 50;
-const DECK_SRC_H   = 68;
-const ENH_SRC_W    = 36;
-const ENH_SRC_H    = 48;
-const JOKER_SRC_W  = 34;
-const JOKER_SRC_H  = 50;
-const SHOP_SRC_W   = 38;
-const SHOP_SRC_H   = 52;
-const TAROT_SRC_W  = 32;
-const TAROT_SRC_H  = 42;
-const BLIND_SRC_W  = 44;
-const BLIND_SRC_H  = 44;
-const TAG_SRC_W    = 34;
-const TAG_SRC_H    = 34;
-const CHIP_SRC_W   = 32;
-const CHIP_SRC_H   = 32;
-const TEX_FILTER_LINEAR  = (typeof LINEAR !== "undefined") ? LINEAR : 1;
-const TEX_FILTER_NEAREST = (typeof NEAREST !== "undefined") ? NEAREST : 0;
+const DECK_SRC_W = 50;
+const DECK_SRC_H = 68;
+const ENH_SRC_W = 36;
+const ENH_SRC_H = 48;
+const JOKER_SRC_W = 34;
+const JOKER_SRC_H = 50;
+const SHOP_SRC_W = 38;
+const SHOP_SRC_H = 52;
+const TAROT_SRC_W = 32;
+const TAROT_SRC_H = 42;
+const BLIND_SRC_W = 44;
+const BLIND_SRC_H = 44;
+const TAG_SRC_W = 34;
+const TAG_SRC_H = 34;
+const CHIP_SRC_W = 32;
+const CHIP_SRC_H = 32;
+const TEX_FILTER_LINEAR = typeof LINEAR !== "undefined" ? LINEAR : 1;
+const TEX_FILTER_NEAREST = typeof NEAREST !== "undefined" ? NEAREST : 0;
 function loadTexSafe(path, linear) {
     if (typeof Image === "undefined") return null;
     try {
-        const img = new Image(path);
+        const ImageCtor = ((Image));
+        const img = new ImageCtor(path);
         img.filter = linear ? TEX_FILTER_LINEAR : TEX_FILTER_NEAREST;
         return img;
-    } catch (e) {
+    } catch (_e) {
         return null;
     }
 }
 const TEX = {
-    bgSwirl:   loadTexSafe("textures/bg_swirl.png", true),
-    deck0:     loadTexSafe("textures/deck_0.png", false),
-    deck1:     loadTexSafe("textures/deck_1.png", false),
-    deckHc0:   loadTexSafe("textures/deck_hc_0.png", false),
-    deckHc1:   loadTexSafe("textures/deck_hc_1.png", false),
+    bgSwirl: loadTexSafe("textures/bg_swirl.png", true),
+    deck0: loadTexSafe("textures/deck_0.png", false),
+    deck1: loadTexSafe("textures/deck_1.png", false),
+    deckHc0: loadTexSafe("textures/deck_hc_0.png", false),
+    deckHc1: loadTexSafe("textures/deck_hc_1.png", false),
     enhancers: loadTexSafe("textures/enhancers.png", false),
-    jokers:    loadTexSafe("textures/jokers.png", false),
-    tarots:    loadTexSafe("textures/tarots.png", false),
-    vouchers:  loadTexSafe("textures/vouchers.png", false),
-    boosters:  loadTexSafe("textures/boosters.png", false),
-    blinds:    loadTexSafe("textures/blinds.png", false),
-    tags:      loadTexSafe("textures/tags.png", false),
-    stickers:  loadTexSafe("textures/stickers.png", false),
-    chips:     loadTexSafe("textures/chips.png", false),
-    logo:      loadTexSafe("textures/logo.png", true),
-    pads:      loadTexSafe("textures/pads_sheet.png", false),
+    jokers: loadTexSafe("textures/jokers.png", false),
+    tarots: loadTexSafe("textures/tarots.png", false),
+    vouchers: loadTexSafe("textures/vouchers.png", false),
+    boosters: loadTexSafe("textures/boosters.png", false),
+    blinds: loadTexSafe("textures/blinds.png", false),
+    tags: loadTexSafe("textures/tags.png", false),
+    stickers: loadTexSafe("textures/stickers.png", false),
+    chips: loadTexSafe("textures/chips.png", false),
+    logo: loadTexSafe("textures/logo.png", true),
+    pads: loadTexSafe("textures/pads_sheet.png", false),
 };
 const LOC_BY_ID = Object.create(null);
 function registerLocList(arr) {
@@ -6256,82 +6298,84 @@ function registerLocList(arr) {
         if (arr[i] && arr[i].id) LOC_BY_ID[arr[i].id] = arr[i];
     }
 }
-function initLocalizationIndex() {
-    registerLocList(DATA_POKER_HANDS);
-    registerLocList(DATA_DECKS);
-    registerLocList(DATA_BLINDS);
-    registerLocList(DATA_JOKERS);
-    registerLocList(DATA_TAROTS);
-    registerLocList(DATA_PLANETS);
-    registerLocList(DATA_SPECTRALS);
-    registerLocList(DATA_VOUCHERS);
-    registerLocList(DATA_BOOSTERS);
-    registerLocList(DATA_TAGS);
-    registerLocList(DATA_STAKES);
-    if (typeof DATA_CHALLENGES !== "undefined") registerLocList(DATA_CHALLENGES);
-    if (typeof DATA_ENHANCEMENTS === "object" && DATA_ENHANCEMENTS) {
-        const keys = Object.keys(DATA_ENHANCEMENTS);
+function initLocalizationIndex(locData = {}) {
+    registerLocList(locData.pokerHands);
+    registerLocList(locData.decks);
+    registerLocList(locData.blinds);
+    registerLocList(locData.jokers);
+    registerLocList(locData.tarots);
+    registerLocList(locData.planets);
+    registerLocList(locData.spectrals);
+    registerLocList(locData.vouchers);
+    registerLocList(locData.boosters);
+    registerLocList(locData.tags);
+    registerLocList(locData.stakes);
+    registerLocList(locData.challenges);
+    if (locData.enhancements && typeof locData.enhancements === "object") {
+        const keys = Object.keys(locData.enhancements);
         for (let i = 0; i < keys.length; i++) {
-            LOC_BY_ID[keys[i]] = DATA_ENHANCEMENTS[keys[i]];
+            LOC_BY_ID[keys[i]] = locData.enhancements[keys[i]];
         }
     }
-    if (typeof DATA_CHALLENGE_RULES === "object" && DATA_CHALLENGE_RULES) {
-        const keys = Object.keys(DATA_CHALLENGE_RULES);
+    if (locData.challengeRules && typeof locData.challengeRules === "object") {
+        const keys = Object.keys(locData.challengeRules);
         for (let i = 0; i < keys.length; i++) {
             const k = keys[i];
+            const entry = locData.challengeRules[k];
+            let lines = [];
+            if (Array.isArray(entry)) {
+                lines = entry;
+            } else if (entry && typeof entry === "object") {
+                const obj =
+(
+                        entry
+                    );
+                lines = obj.en || obj.desc_en || obj.desc || [];
+            }
             LOC_BY_ID[k] = {
                 id: k,
-                desc: DATA_CHALLENGE_RULES[k].pt || [],
-                desc_en: DATA_CHALLENGE_RULES[k].en || [],
+                desc: lines,
+                desc_en: lines,
+                en: lines,
             };
         }
     }
 }
+const DECK_UNLOCK_TABLE = DECK_UNLOCK_DESC_EN;
 function locUnlockText(id) {
     const it = LOC_BY_ID[id];
     if (it) {
-        const lines = (ui.lang === "EN" && it.unlock_en && it.unlock_en.length > 0)
-            ? it.unlock_en
-            : (it.unlock || it.unlock_en);
+        const lines = it.unlock_en && it.unlock_en.length > 0 ? it.unlock_en : it.unlock;
         if (lines && lines.length > 0) return lines;
     }
-    if (ui.lang === "EN" && DECK_UNLOCK_DESC_EN[id]) return DECK_UNLOCK_DESC_EN[id];
-    if (ui.lang !== "EN" && DECK_UNLOCK_DESC_PT[id]) return DECK_UNLOCK_DESC_PT[id];
-    if (DECK_UNLOCK_DESC_EN[id]) return DECK_UNLOCK_DESC_EN[id];
-    return [tr("Bloqueado", "Locked")];
+    if (DECK_UNLOCK_TABLE[id]) return DECK_UNLOCK_TABLE[id];
+    return ["Locked"];
 }
 function locChallengeRuleText(rule, isCustom) {
-    const ruleMap = (typeof DATA_CHALLENGE_RULES === "object" && DATA_CHALLENGE_RULES) ? DATA_CHALLENGE_RULES : null;
-    return formatChallengeRuleText(rule, isCustom, ruleMap, ui.lang === "EN");
-}
-function tr(ptStr, enStr) {
-    return ui.lang === "EN" ? enStr : ptStr;
+    return formatChallengeRuleText(rule, isCustom, LOC_BY_ID);
 }
 function locName(id, fallback) {
     const it = LOC_BY_ID[id];
     if (!it) return fallback || id || "";
-    if (ui.lang === "EN" && it.name_en) return it.name_en;
-    return it.name || it.name_en || fallback || id || "";
+    return it.name_en || it.name || fallback || id || "";
 }
 function locDesc(id, runObj, fallbackLines) {
     const it = LOC_BY_ID[id];
     if (!it) return fallbackLines || [];
-    const raw = (ui.lang === "EN" && it.desc_en && it.desc_en.length > 0)
-        ? it.desc_en
-        : (it.desc || it.desc_en || fallbackLines || []);
+    const raw = it.desc_en && it.desc_en.length > 0 ? it.desc_en : it.desc || fallbackLines || [];
     if (it.hand_type && runObj && runObj.hands && runObj.hands[it.hand_type] && raw.length > 0) {
         const lvl = runObj.hands[it.hand_type].level || 1;
         const copy = raw.slice();
-        copy[0] = copy[0].replace("(nv.1)", "(nv." + lvl + ")").replace("(lvl.1)", "(lvl." + lvl + ")");
+        copy[0] = copy[0].replace("(lvl.1)", "(lvl." + lvl + ")");
         return copy;
     }
     return raw;
 }
 function locRarityName(rarity) {
-    if (rarity === 1) return tr("Comum", "Common");
-    if (rarity === 2) return tr("Incomum", "Uncommon");
-    if (rarity === 3) return tr("Raro", "Rare");
-    if (rarity === 4) return tr("Lendário", "Legendary");
+    if (rarity === 1) return "Common";
+    if (rarity === 2) return "Uncommon";
+    if (rarity === 3) return "Rare";
+    if (rarity === 4) return "Legendary";
     return "";
 }
 function formatNumber(n) {
@@ -6339,167 +6383,133 @@ function formatNumber(n) {
     if (num >= 1000000000) return (n < 0 ? "-" : "") + (num / 1000000).toFixed(0) + "M";
     const s = String(num);
     if (s.length <= 3) return (n < 0 ? "-" : "") + s;
-    const sep = ui.lang === "EN" ? "," : ".";
     let out = "";
     let cnt = 0;
     for (let i = s.length - 1; i >= 0; i--) {
-        if (cnt > 0 && cnt % 3 === 0) out = sep + out;
+        if (cnt > 0 && cnt % 3 === 0) out = "," + out;
         out = s.charAt(i) + out;
         cnt++;
     }
     return (n < 0 ? "-" : "") + out;
 }
-const SUIT_NAME_PT = { Hearts: "Copas", Clubs: "Paus", Diamonds: "Ouros", Spades: "Espadas" };
-const RANK_NAME_PT = { Jack: "Valete", Queen: "Dama", King: "Rei", Ace: "Ás" };
 const EDITION_NAME_EN = {
     foil: "Foil",
     holo: "Holographic",
     polychrome: "Polychrome",
     negative: "Negative",
 };
-const EDITION_NAME_PT = {
-    foil: "Laminada",
-    holo: "Holográfica",
-    polychrome: "Policromática",
-    negative: "Negativa",
-};
-const SEAL_NAME_PT = {
-    Gold: "Ouro",
-    Red: "Vermelho",
-    Blue: "Azul",
-    Purple: "Roxo",
-};
+const ENHANCEMENT_TABLE = ENHANCEMENTS;
 function formatCardTitle(card, revealFaceDown) {
     if (!card) return "";
     if (card.faceDown && !revealFaceDown) {
-        return tr("Carta Virada", "Face Down Card");
+        return "Face Down Card";
     }
-    let title;
-    if (card.enhancement === "m_stone") {
-        title = tr("Carta de Pedra", "Stone Card");
-    } else if (ui.lang === "EN") {
-        title = card.value + " of " + card.suit;
-    } else {
-        const rName = RANK_NAME_PT[card.value] || card.value;
-        const sName = SUIT_NAME_PT[card.suit] || card.suit;
-        title = rName + " de " + sName;
-    }
-    if (card.enhancement && card.enhancement !== "m_stone" && ENHANCEMENTS[card.enhancement]) {
-        title += " [" + locName(card.enhancement, ENHANCEMENTS[card.enhancement].name) + "]";
+    let title = card.enhancement === "m_stone" ? "Stone Card" : card.value + " of " + card.suit;
+    if (card.enhancement && card.enhancement !== "m_stone" && ENHANCEMENT_TABLE[card.enhancement]) {
+        title += " [" + locName(card.enhancement, ENHANCEMENT_TABLE[card.enhancement].name) + "]";
     }
     if (card.edition) {
-        const edLbl = ui.lang === "EN"
-            ? (EDITION_NAME_EN[card.edition] || card.edition)
-            : (EDITION_NAME_PT[card.edition] || card.edition);
+        const edLbl = EDITION_NAME_EN[card.edition] || card.edition;
         title += " (" + edLbl + ")";
     }
     if (card.seal) {
-        const slLbl = ui.lang === "EN" ? card.seal : (SEAL_NAME_PT[card.seal] || card.seal);
-        title += " [" + tr("Selo " + slLbl, slLbl + " Seal") + "]";
+        title += " [" + card.seal + " Seal]";
     }
     if (card.debuff) {
-        title += tr(" [DEBUFFADA]", " [DEBUFFED]");
+        title += " [DEBUFFED]";
     }
     return title;
 }
 function formatCardEffects(card, revealFaceDown) {
     if (!card || (card.faceDown && !revealFaceDown)) return "";
     const parts = [];
-    if (card.enhancement === "m_bonus") parts.push(tr("+30 Fichas", "+30 Chips"));
-    else if (card.enhancement === "m_mult") parts.push(tr("+4 Multi", "+4 Mult"));
-    else if (card.enhancement === "m_wild") parts.push(tr("Naipe Livre (qualquer naipe)", "Wild (any suit)"));
-    else if (card.enhancement === "m_glass") parts.push(tr("Vidro: X2 Multi (1/4 quebrar)", "Glass: X2 Mult (1/4 break)"));
-    else if (card.enhancement === "m_steel") parts.push(tr("Aço: X1.5 Multi na mão", "Steel: X1.5 Mult held"));
-    else if (card.enhancement === "m_stone") parts.push(tr("Pedra: +50 Fichas (sem naipe/valor)", "Stone: +50 Chips (no rank/suit)"));
-    else if (card.enhancement === "m_gold") parts.push(tr("Dourada: +$3 fim da rodada", "Gold: +$3 held end of round"));
-    else if (card.enhancement === "m_lucky") parts.push(tr("Sorte: 1/5 +20M, 1/15 +$20", "Lucky: 1/5 +20M, 1/15 +$20"));
-    if (card.edition === "foil") parts.push(tr("Laminada: +50 Fichas", "Foil: +50 Chips"));
-    else if (card.edition === "holo") parts.push(tr("Holo: +10 Multi", "Holo: +10 Mult"));
-    else if (card.edition === "polychrome") parts.push(tr("Policromática: X1.5 Multi", "Polychrome: X1.5 Mult"));
-    else if (card.edition === "negative") parts.push(tr("Negativa", "Negative"));
-    if (card.seal === "Gold") parts.push(tr("Selo Ouro: +$3 ao pontuar", "Gold Seal: +$3 when played"));
-    else if (card.seal === "Red") parts.push(tr("Selo Vermelho: Repete", "Red Seal: Retrigger"));
-    else if (card.seal === "Blue") parts.push(tr("Selo Azul: Planeta na mão", "Blue Seal: Planet held"));
-    else if (card.seal === "Purple") parts.push(tr("Selo Roxo: Tarô ao descartar", "Purple Seal: Tarot on discard"));
+    if (card.enhancement === "m_bonus") parts.push("+30 Chips");
+    else if (card.enhancement === "m_mult") parts.push("+4 Mult");
+    else if (card.enhancement === "m_wild") parts.push("Wild (any suit)");
+    else if (card.enhancement === "m_glass") parts.push("Glass: X2 Mult (1/4 break)");
+    else if (card.enhancement === "m_steel") parts.push("Steel: X1.5 Mult held");
+    else if (card.enhancement === "m_stone") parts.push("Stone: +50 Chips (no rank/suit)");
+    else if (card.enhancement === "m_gold") parts.push("Gold: +$3 held end of round");
+    else if (card.enhancement === "m_lucky") parts.push("Lucky: 1/5 +20M, 1/15 +$20");
+    if (card.edition === "foil") parts.push("Foil: +50 Chips");
+    else if (card.edition === "holo") parts.push("Holo: +10 Mult");
+    else if (card.edition === "polychrome") parts.push("Polychrome: X1.5 Mult");
+    if (card.seal === "Gold") parts.push("Gold Seal: +$3 when played");
+    else if (card.seal === "Red") parts.push("Red Seal: Retrigger");
+    else if (card.seal === "Blue") parts.push("Blue Seal: Planet held");
+    else if (card.seal === "Purple") parts.push("Purple Seal: Tarot on discard");
     return parts.join("  |  ");
 }
 function formatJokerModifiers(joker) {
     if (!joker || joker.flipped) return "";
     const parts = [];
-    if (joker.edition === "foil") parts.push(tr("Laminado (+50F)", "Foil (+50C)"));
-    else if (joker.edition === "holo") parts.push(tr("Holo (+10M)", "Holo (+10M)"));
-    else if (joker.edition === "polychrome") parts.push(tr("Policrom. (X1.5M)", "Polychrome (X1.5)"));
-    else if (joker.edition === "negative") parts.push(tr("Negativo (+1Esp)", "Negative (+1Slot)"));
-    if (joker.eternal) parts.push(tr("Eterno", "Eternal"));
+    if (joker.edition === "foil") parts.push("Foil (+50C)");
+    else if (joker.edition === "holo") parts.push("Holo (+10M)");
+    else if (joker.edition === "polychrome") parts.push("Polychrome (X1.5)");
+    else if (joker.edition === "negative") parts.push("Negative (+1Slot)");
+    if (joker.eternal) parts.push("Eternal");
     else if (joker.perishTally !== null && joker.perishTally !== undefined) {
-        parts.push(
-            joker.perishTally === 0
-                ? tr("Perecível (Debuff!)", "Perished (Debuffed)")
-                : tr("Perecível ", "Perishable ") + joker.perishTally + "/5"
-        );
+        parts.push(joker.perishTally === 0 ? "Perished (Debuffed)" : "Perishable " + joker.perishTally + "/5");
     }
-    if (joker.rental) parts.push(tr("Aluguel (-$3)", "Rental (-$3)"));
-    if (joker.pinned) parts.push(tr("Fixado", "Pinned"));
+    if (joker.rental) parts.push("Rental (-$3)");
+    if (joker.pinned) parts.push("Pinned");
     return parts.join(" | ");
 }
-function showBanner(text, color) {
+function showBanner(text, color, duration = 110) {
     ui.bannerText = text || "";
     ui.bannerColor = color || COL_GOLD;
-    ui.bannerTimer = 110;
+    ui.bannerTimer = duration;
 }
 const PAD_ICONS = {
-    cross:    { gx: 0, gy: 0 },
-    circle:   { gx: 1, gy: 0 },
-    square:   { gx: 2, gy: 0 },
+    cross: { gx: 0, gy: 0 },
+    circle: { gx: 1, gy: 0 },
+    square: { gx: 2, gy: 0 },
     triangle: { gx: 3, gy: 0 },
-    l1:       { gx: 0, gy: 1 },
-    r1:       { gx: 1, gy: 1 },
-    l2:       { gx: 2, gy: 1 },
-    r2:       { gx: 3, gy: 1 },
-    start:    { gx: 0, gy: 2 },
-    select:   { gx: 1, gy: 2 },
-    left:     { gx: 2, gy: 2 },
-    right:    { gx: 3, gy: 2 },
-    up:       { gx: 0, gy: 3 },
-    down:     { gx: 1, gy: 3 },
+    l1: { gx: 0, gy: 1 },
+    r1: { gx: 1, gy: 1 },
+    l2: { gx: 2, gy: 1 },
+    r2: { gx: 3, gy: 1 },
+    start: { gx: 0, gy: 2 },
+    select: { gx: 1, gy: 2 },
+    left: { gx: 2, gy: 2 },
+    right: { gx: 3, gy: 2 },
+    up: { gx: 0, gy: 3 },
+    down: { gx: 1, gy: 3 },
 };
 const BUTTON_TOKEN_MAP = {
-    "X": ["cross"],
-    "Quadrado": ["square"],
-    "Square": ["square"],
-    "Bola": ["circle"],
-    "Circle": ["circle"],
-    "O": ["circle"],
-    "Triangulo": ["triangle"],
-    "Triangle": ["triangle"],
-    "Select": ["select"],
-    "Start": ["start"],
-    "L1": ["l1"],
-    "R1": ["r1"],
-    "L2": ["l2"],
-    "R2": ["r2"],
+    X: ["cross"],
+    Square: ["square"],
+    Sq: ["square"],
+    Circle: ["circle"],
+    O: ["circle"],
+    Triangle: ["triangle"],
+    Tri: ["triangle"],
+    Select: ["select"],
+    Start: ["start"],
+    L1: ["l1"],
+    R1: ["r1"],
+    L2: ["l2"],
+    R2: ["r2"],
     "L1/R1": ["l1", "r1"],
-    "Esquerda": ["left"],
-    "Direita": ["right"],
-    "Cima": ["up"],
-    "Baixo": ["down"],
-    "Left": ["left"],
-    "Right": ["right"],
-    "Up": ["up"],
-    "Down": ["down"],
-    "Esquerda / Direita": ["left", "right"],
+    Left: ["left"],
+    Right: ["right"],
+    Up: ["up"],
+    Down: ["down"],
     "Left / Right": ["left", "right"],
-    "Cima / Baixo": ["up", "down"],
     "Up / Down": ["up", "down"],
 };
-const FONT_NATIVE_ALIGN_LEFT = (typeof Font !== "undefined" && Font.ALIGN_LEFT !== undefined) ? Font.ALIGN_LEFT : 0;
-const ALIGN_LEFT    = 0;
-const ALIGN_CENTER  = 1;
+const FONT_NATIVE_ALIGN_LEFT =
+    typeof Font !== "undefined" &&
+((Font)).ALIGN_LEFT !== undefined
+        ? (((Font)).ALIGN_LEFT)
+        : 0;
+const ALIGN_LEFT = 0;
+const ALIGN_CENTER = 1;
 const ALIGN_HCENTER = 1;
-const ALIGN_RIGHT   = 2;
-const TEXT_ALIGN_LEFT   = 0;
+const ALIGN_RIGHT = 2;
+const TEXT_ALIGN_LEFT = 0;
 const TEXT_ALIGN_CENTER = 1;
-const TEXT_ALIGN_RIGHT  = 2;
+const TEXT_ALIGN_RIGHT = 2;
 let textMeasureCache = {};
 let textMeasureCacheCount = 0;
 function measureSegmentText(txt, sc) {
@@ -6597,14 +6607,14 @@ function measureTextWidth(text, scale) {
         if (seg.icons) {
             totalW += seg.icons.length * (iconSize + 2) + 2;
         } else if (seg.text) {
-            const cleanTxt = (i > 0 && segments[i - 1].icons) ? seg.text.replace(/^ +/, "") : seg.text;
+            const cleanTxt = i > 0 && segments[i - 1].icons ? seg.text.replace(/^ +/, "") : seg.text;
             totalW += measureSegmentText(cleanTxt, sc).width;
         }
     }
     return totalW;
 }
 function fitTextScale(text, maxW, baseScale, minScale) {
-    const base = baseScale || 0.80;
+    const base = baseScale || 0.8;
     const minS = minScale || 0.42;
     if (!maxW || maxW <= 0) return base;
     const w = measureTextWidth(text, base);
@@ -6668,7 +6678,7 @@ function drawText(x, y, text, scale, color, align) {
         if (seg.icons) {
             totalW += seg.icons.length * (iconSize + 2) + 2;
         } else if (seg.text) {
-            const cleanTxt = (i > 0 && segments[i - 1].icons) ? seg.text.replace(/^ +/, "") : seg.text;
+            const cleanTxt = i > 0 && segments[i - 1].icons ? seg.text.replace(/^ +/, "") : seg.text;
             seg.m = measureSegmentText(cleanTxt, sc);
             totalW += seg.m.width;
         }
@@ -6711,7 +6721,7 @@ function wrapLinesAtScale(text, maxW, sc) {
         for (let i = 0; i < words.length; i++) {
             const w = words[i];
             if (w.length === 0) continue;
-            const testLine = curLine.length === 0 ? w : (curLine + " " + w);
+            const testLine = curLine.length === 0 ? w : curLine + " " + w;
             if (measureSegmentText(testLine, sc).width <= maxW || curLine.length === 0) {
                 curLine = testLine;
             } else {
@@ -6733,12 +6743,12 @@ function drawWrappedText(x, y, maxW, lineH, maxLines, text, scale, color, align)
     return count;
 }
 function drawWrappedTextFit(x, y, maxW, maxH, text, startScale, minScale, color, align) {
-    const startSc = startScale || 0.70;
+    const startSc = startScale || 0.7;
     const minSc = minScale || 0.42;
     const str = String(text || "").replace(/[^\x00-\xFF]/g, "-");
     if (str.length === 0) return 0;
     let chosenSc = minSc;
-    let chosenLines = null;
+    let chosenLines = [];
     let chosenLineH = 11;
     for (let sc = startSc; sc >= minSc - 0.001; sc -= 0.04) {
         const s = Math.max(minSc, Number(sc.toFixed(2)));
@@ -6811,11 +6821,18 @@ function drawSwirlBackground(theme) {
     if (!img) return;
     let qx = 128;
     let qy = 0;
-    if (theme === 0) { qx = 0; qy = 0; }
-    else if (theme === 2) { qx = 0; qy = 128; }
-    else if (theme === 3) { qx = 128; qy = 128; }
+    if (theme === 0) {
+        qx = 0;
+        qy = 0;
+    } else if (theme === 2) {
+        qx = 0;
+        qy = 128;
+    } else if (theme === 3) {
+        qx = 128;
+        qy = 128;
+    }
     const ox1 = qx + 20 + Math.sin(ui.bgTime * 0.65) * 16;
-    const oy1 = qy + 30 + Math.cos(ui.bgTime * 0.50) * 24;
+    const oy1 = qy + 30 + Math.cos(ui.bgTime * 0.5) * 24;
     img.startx = ox1;
     img.starty = oy1;
     img.endx = ox1 + 88;
@@ -6846,19 +6863,14 @@ function drawSwirlBackground(theme) {
     img.color = BG_LAYER3_COL;
     img.draw(0, 0);
 }
-function drawCRTOverlay() {
-    if (!ui.crtEnabled) return;
-    for (let y = 0; y < 448; y += 8) {
-        drawRect(0, y, 640, 1, COL_CRT_LINE);
-    }
-}
 function drawBottomControlsBar(items) {
     drawRect(0, 414, 640, 34, COL_BAR_BG);
     drawRect(0, 414, 640, 2, COL_GOLD);
     const valid = [];
     for (let i = 0; i < items.length; i++) {
-        if (items[i] && items[i].label) {
-            valid.push({ btn: items[i].btn, label: items[i].label, w: 0 });
+        const entry = items[i];
+        if (entry && entry.label) {
+            valid.push({ btn: entry.btn, label: entry.label, w: 0, iconX: 0, textX: 0 });
         }
     }
     if (valid.length === 0) return;
@@ -6905,16 +6917,17 @@ function drawBottomControlsBar(items) {
 function drawActiveBanner() {
     if (ui.bannerTimer <= 0 || !ui.bannerText) return;
     ui.bannerTimer--;
-    const by = (ui.screen === UI_TITLE) ? 374 : 8;
+    const by = ui.screen === UI_TITLE ? 374 : 8;
     drawRoundedBox(130, by, 380, 28, COL_HUD_BG, ui.bannerColor || COL_GOLD, false);
     drawBoxText(130, by, 380, 28, ui.bannerText, 0.76, ui.bannerColor || COL_GOLD, ALIGN_HCENTER, 10);
 }
 const SEAL_ATLAS_POS = {
-    Gold:   { gx: 2, gy: 0 },
+    Gold: { gx: 2, gy: 0 },
     Purple: { gx: 4, gy: 4 },
-    Red:    { gx: 5, gy: 4 },
-    Blue:   { gx: 6, gy: 4 },
+    Red: { gx: 5, gy: 4 },
+    Blue: { gx: 6, gy: 4 },
 };
+const SUIT_ROW_TABLE = SUIT_ROW;
 function drawDeckBackSprite(deckId, x, y, w, h) {
     const def = DECK_BY_ID[deckId] || DECK_BY_ID["b_red"];
     const gx = def ? def.backGx : 0;
@@ -6931,26 +6944,42 @@ function getEditionCycleIdx(phase) {
 }
 function getEditionTint(edition, phase) {
     if (!edition) return TEX_NORMAL;
-    if (edition === "foil") return TEX_FOIL;
-    if (edition === "holo") return TEX_HOLO;
-    if (edition === "polychrome") return TEX_POLY_CYCLE[getEditionCycleIdx(phase)];
-    if (edition === "negative") return TEX_NEGATIVE;
-    return TEX_NORMAL;
+    switch (edition) {
+        case "foil":
+            return TEX_FOIL;
+        case "holo":
+            return TEX_HOLO;
+        case "polychrome":
+            return TEX_POLY_CYCLE[getEditionCycleIdx(phase)];
+        case "negative":
+            return TEX_NEGATIVE;
+        default:
+            return assertNever(edition);
+    }
 }
 function drawEditionOverlay(edition, dx, dy, dw, dh, phase) {
     if (!edition || dw < 8 || dh < 12) return;
     let rimCol = COL_ED_FOIL_RIM;
     let shineCol = COL_ED_FOIL_SHINE;
-    if (edition === "holo") {
-        rimCol = COL_ED_HOLO_RIM;
-        shineCol = COL_ED_HOLO_SHINE;
-    } else if (edition === "polychrome") {
-        const ci = getEditionCycleIdx(phase);
-        rimCol = COL_ED_POLY_RIM_CYCLE[ci];
-        shineCol = COL_ED_POLY_SHINE_CYCLE[ci];
-    } else if (edition === "negative") {
-        rimCol = COL_ED_NEG_RIM;
-        shineCol = COL_ED_NEG_SHINE;
+    switch (edition) {
+        case "foil":
+            break;
+        case "holo":
+            rimCol = COL_ED_HOLO_RIM;
+            shineCol = COL_ED_HOLO_SHINE;
+            break;
+        case "polychrome": {
+            const ci = getEditionCycleIdx(phase);
+            rimCol = COL_ED_POLY_RIM_CYCLE[ci];
+            shineCol = COL_ED_POLY_SHINE_CYCLE[ci];
+            break;
+        }
+        case "negative":
+            rimCol = COL_ED_NEG_RIM;
+            shineCol = COL_ED_NEG_SHINE;
+            break;
+        default:
+            assertNever(edition);
     }
     drawRect(dx, dy, dw, 2, rimCol);
     drawRect(dx, dy + dh - 2, dw, 2, rimCol);
@@ -6973,12 +7002,12 @@ function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFaceDown)
     drawCardFill(dx + 3, dy + 4, dw, dh, COL_SHADOW);
     drawCardFill(dx - 1, dy - 1, dw + 2, dh + 2, COL_BLACK);
     if (card.faceDown && !revealFaceDown) {
-        const deckId = (runObj && runObj.deckKey) ? runObj.deckKey : "b_red";
+        const deckId = runObj && runObj.deckKey ? runObj.deckKey : "b_red";
         drawDeckBackSprite(deckId, dx, dy, dw, dh);
         return;
     }
     const edTint = dimmed ? TEX_DIMMED : getEditionTint(card.edition, dx * 0.04);
-    const enh = card.enhancement ? ENHANCEMENTS[card.enhancement] : null;
+    const enh = card.enhancement ? ENHANCEMENT_TABLE[card.enhancement] : null;
     if (enh && TEX.enhancers) {
         if (card.enhancement === "m_glass") {
             drawCardFill(dx, dy, dw, dh, dimmed ? COL_CARD_DIM : COL_GLASS_BACK);
@@ -6990,7 +7019,6 @@ function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFaceDown)
         else if (card.edition === "foil") baseFill = COL_CARD_FOIL;
         else if (card.edition === "holo") baseFill = COL_CARD_HOLO;
         else if (card.edition === "polychrome") baseFill = COL_CARD_POLY_CYCLE[getEditionCycleIdx(dx * 0.04)];
-        else if (card.edition === "negative") baseFill = COL_CARD_NEG;
         drawCardFill(dx, dy, dw, dh, baseFill);
         drawRect(dx + 2, dy + 1, dw - 4, 1, COL_GRAY);
         drawRect(dx + 2, dy + dh - 2, dw - 4, 1, COL_GRAY);
@@ -6999,11 +7027,11 @@ function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFaceDown)
     }
     if (card.enhancement !== "m_stone") {
         const col = card.col !== undefined ? card.col : 0;
-        const row = card.row !== undefined ? card.row : (SUIT_ROW[card.suit] || 0);
+        const row = card.row !== undefined ? card.row : SUIT_ROW_TABLE[card.suit] || 0;
         const isLow = col < 7;
         const useHc = ui.highContrast && TEX.deckHc0 && TEX.deckHc1;
-        const dTex = isLow ? (useHc ? TEX.deckHc0 : TEX.deck0) : (useHc ? TEX.deckHc1 : TEX.deck1);
-        const dCol = isLow ? col : (col - 7);
+        const dTex = isLow ? (useHc ? TEX.deckHc0 : TEX.deck0) : useHc ? TEX.deckHc1 : TEX.deck1;
+        const dCol = isLow ? col : col - 7;
         drawTile(dTex, dCol, row, DECK_SRC_W, DECK_SRC_H, dx, dy, dw, dh, dimmed ? TEX_DIMMED : edTint, 0);
     }
     if (card.edition && !dimmed) {
@@ -7011,7 +7039,19 @@ function drawPlayingCardSprite(card, runObj, x, y, w, h, dimmed, revealFaceDown)
     }
     if (card.seal && SEAL_ATLAS_POS[card.seal] && TEX.enhancers) {
         const sp = SEAL_ATLAS_POS[card.seal];
-        drawTile(TEX.enhancers, sp.gx, sp.gy, ENH_SRC_W, ENH_SRC_H, dx, dy, dw, dh, dimmed ? TEX_DIMMED : TEX_NORMAL, 0);
+        drawTile(
+            TEX.enhancers,
+            sp.gx,
+            sp.gy,
+            ENH_SRC_W,
+            ENH_SRC_H,
+            dx,
+            dy,
+            dw,
+            dh,
+            dimmed ? TEX_DIMMED : TEX_NORMAL,
+            0
+        );
     }
     if (card.debuff) {
         drawRoundedBox(dx + dw / 2 - 9, dy + dh / 2 - 9, 18, 18, COL_HUD_WELL, COL_MULT, true);
@@ -7032,7 +7072,19 @@ function drawStakeStickerSprite(stakeLevel, x, y, w, h) {
     if (!TEX.stickers || !stakeLevel || stakeLevel < 1) return;
     const pos = STAKE_STICKER_POS[Math.min(8, Math.max(1, stakeLevel)) - 1];
     if (!pos) return;
-    drawTile(TEX.stickers, pos.gx, pos.gy, JOKER_SRC_W, JOKER_SRC_H, Math.round(x), Math.round(y), Math.round(w), Math.round(h), TEX_NORMAL, 0);
+    drawTile(
+        TEX.stickers,
+        pos.gx,
+        pos.gy,
+        JOKER_SRC_W,
+        JOKER_SRC_H,
+        Math.round(x),
+        Math.round(y),
+        Math.round(w),
+        Math.round(h),
+        TEX_NORMAL,
+        0
+    );
 }
 function drawJokerSprite(joker, x, y, w, h, opts) {
     if (!joker) return;
@@ -7042,7 +7094,7 @@ function drawJokerSprite(joker, x, y, w, h, opts) {
     const dw = Math.round(w + pop);
     const dh = Math.round(h + pop);
     if (joker.flipped) {
-        const deckId = (opts && opts.deckKey) ? opts.deckKey : "b_red";
+        const deckId = opts && opts.deckKey ? opts.deckKey : "b_red";
         drawDeckBackSprite(deckId, dx, dy, dw, dh);
         return;
     }
@@ -7052,7 +7104,7 @@ function drawJokerSprite(joker, x, y, w, h, opts) {
     if (joker.edition && !joker.debuffed) {
         drawEditionOverlay(joker.edition, dx, dy, dw, dh, dx * 0.05);
     }
-    if (opts && opts.stakeSticker > 0) {
+    if (opts && opts.stakeSticker && opts.stakeSticker > 0) {
         drawStakeStickerSprite(opts.stakeSticker, dx, dy, dw, dh);
     }
     if (TEX.stickers) {
@@ -7060,7 +7112,15 @@ function drawJokerSprite(joker, x, y, w, h, opts) {
             drawTile(TEX.stickers, 0, 0, JOKER_SRC_W, JOKER_SRC_H, dx, dy, dw, dh, TEX_NORMAL, 0);
         } else if (joker.perishTally !== null && joker.perishTally !== undefined) {
             drawTile(TEX.stickers, 0, 2, JOKER_SRC_W, JOKER_SRC_H, dx, dy, dw, dh, TEX_NORMAL, 0);
-            drawRoundedBox(dx + dw - 14, dy + dh - 14, 13, 13, COL_HUD_WELL, joker.perishTally === 0 ? COL_MULT : COL_PURPLE, true);
+            drawRoundedBox(
+                dx + dw - 14,
+                dy + dh - 14,
+                13,
+                13,
+                COL_HUD_WELL,
+                joker.perishTally === 0 ? COL_MULT : COL_PURPLE,
+                true
+            );
             drawText(dx + dw - 8, dy + dh - 15, String(joker.perishTally), 0.54, COL_WHITE, ALIGN_HCENTER);
         }
         if (joker.rental) {
@@ -7102,9 +7162,9 @@ function drawBoosterSprite(boosterDef, x, y, w, h) {
     drawTile(TEX.boosters, boosterDef.gx || 0, boosterDef.gy || 0, SHOP_SRC_W, SHOP_SRC_H, x, y, w, h, TEX_NORMAL, 0);
 }
 function drawBlindSprite(blindIdOrProto, x, y, size) {
-    const p = (typeof blindIdOrProto === "string") ? BLIND_BY_ID[blindIdOrProto] : blindIdOrProto;
-    const gx = p ? (p.gx || 0) : 0;
-    const gy = p ? (p.gy || 0) : 0;
+    const p = typeof blindIdOrProto === "string" ? BLIND_BY_ID[blindIdOrProto] : blindIdOrProto;
+    const gx = p ? p.gx || 0 : 0;
+    const gy = p ? p.gy || 0 : 0;
     drawTile(TEX.blinds, gx, gy, BLIND_SRC_W, BLIND_SRC_H, x + 1, y + 2, size, size, COL_SHADOW, 0);
     drawTile(TEX.blinds, gx, gy, BLIND_SRC_W, BLIND_SRC_H, x, y, size, size, TEX_NORMAL, 0);
 }
@@ -7115,7 +7175,19 @@ function drawTagSprite(tagDef, x, y, size) {
 }
 function drawStakeChipSprite(stakeLevel, x, y, size) {
     const st = STAKE_DEFS[(stakeLevel || 1) - 1] || STAKE_DEFS[0];
-    drawTile(TEX.chips, st.chipGx || 0, st.chipGy || 0, CHIP_SRC_W, CHIP_SRC_H, x + 1, y + 2, size, size, COL_SHADOW, 0);
+    drawTile(
+        TEX.chips,
+        st.chipGx || 0,
+        st.chipGy || 0,
+        CHIP_SRC_W,
+        CHIP_SRC_H,
+        x + 1,
+        y + 2,
+        size,
+        size,
+        COL_SHADOW,
+        0
+    );
     drawTile(TEX.chips, st.chipGx || 0, st.chipGy || 0, CHIP_SRC_W, CHIP_SRC_H, x, y, size, size, TEX_NORMAL, 0);
 }
 
@@ -7123,14 +7195,21 @@ function drawStakeChipSprite(stakeLevel, x, y, size) {
 const SEED_ALPHABET = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 function syncSettingsAndSave() {
     if (!ui.saveData) return;
-    if (!ui.saveData.settings) ui.saveData.settings = {};
-    ui.saveData.settings.lang = ui.lang === "EN" ? "EN" : "PT-BR";
-    ui.saveData.settings.crt = !!ui.crtEnabled;
-    ui.saveData.settings.gameSpeed = ui.gameSpeed;
-    ui.saveData.settings.musicOn = !!ui.musicEnabled;
-    ui.saveData.settings.sfxOn = !!ui.sfxEnabled;
-    ui.saveData.settings.highContrast = !!ui.highContrast;
-    ui.saveData.settings.showRunStickers = !!ui.showRunStickers;
+    if (!ui.saveData.settings) {
+        ui.saveData.settings = {
+            gameSpeed: ui.gameSpeed,
+            musicOn: !!ui.musicEnabled,
+            sfxOn: !!ui.sfxEnabled,
+            highContrast: !!ui.highContrast,
+            showRunStickers: !!ui.showRunStickers,
+        };
+    } else {
+        ui.saveData.settings.gameSpeed = ui.gameSpeed;
+        ui.saveData.settings.musicOn = !!ui.musicEnabled;
+        ui.saveData.settings.sfxOn = !!ui.sfxEnabled;
+        ui.saveData.settings.highContrast = !!ui.highContrast;
+        ui.saveData.settings.showRunStickers = !!ui.showRunStickers;
+    }
     persistSaveData(ui.saveData);
     ui.saveStatus = getLastSaveStatus();
 }
@@ -7140,7 +7219,7 @@ function drawTitleScreen() {
     const metrics = computeProgressMetrics(prof);
     const profName = prof ? prof.name : "P1";
     drawRoundedBox(14, 12, 192, 42, COL_HUD_BG, COL_GOLD, true);
-    const badge = prof && prof.allUnlocked ? " [ALL]" : (" [" + ui.saveStatus + "]");
+    const badge = prof && prof.allUnlocked ? " [ALL]" : " [" + ui.saveStatus + "]";
     drawBoxText(20, 14, 180, 18, "[Tri] " + profName + badge, 0.58, COL_GOLD, TEXT_ALIGN_LEFT, 2);
     drawBoxText(
         20,
@@ -7148,7 +7227,7 @@ function drawTitleScreen() {
         180,
         18,
         "C+ " + metrics.deckStickers + "/120  C++ " + metrics.jokerStickers + "/1200",
-        0.50,
+        0.5,
         COL_WHITE,
         TEXT_ALIGN_LEFT,
         2
@@ -7166,21 +7245,12 @@ function drawTitleScreen() {
         logoImg.color = TEX_NORMAL;
         logoImg.draw(215, Math.round(10 + bob));
     }
-    drawText(
-        320,
-        150,
-        tr("EDIÇÃO PLAYSTATION 2  |  PS2", "PLAYSTATION 2 EDITION  |  PS2"),
-        0.70,
-        COL_GOLD,
-        TEXT_ALIGN_CENTER
-    );
-    drawRoundedBox(498, 12, 126, 26, COL_HUD_BG, COL_DIM, false);
-    drawBoxText(498, 12, 126, 26, "[Select] " + (ui.lang === "EN" ? "EN" : "PT-BR"), 0.62, COL_GOLD, TEXT_ALIGN_CENTER, 6);
+    drawText(320, 150, "PLAYSTATION 2 EDITION  |  PS2", 0.7, COL_GOLD, TEXT_ALIGN_CENTER);
     const buttons = [
-        { label: tr("JOGAR", "PLAY"),          fill: COL_CHIPS },
-        { label: tr("OPÇÕES", "OPTIONS"),      fill: COL_ORANGE },
-        { label: tr("COLEÇÃO", "COLLECTION"),  fill: COL_GREEN },
-        { label: tr("PERFIL", "PROFILE") + ": " + profName, fill: COL_PURPLE },
+        { label: "PLAY", fill: COL_CHIPS },
+        { label: "OPTIONS", fill: COL_ORANGE },
+        { label: "COLLECTION", fill: COL_GREEN },
+        { label: "PROFILE: " + profName, fill: COL_PURPLE },
     ];
     for (let i = 0; i < buttons.length; i++) {
         const sel = ui.titleCursor === i;
@@ -7189,21 +7259,23 @@ function drawTitleScreen() {
         const by = 176 + i * 48;
         const bh = 38;
         drawPanel(bx, by, bw, bh, sel ? buttons[i].fill : COL_DARK_PANEL, sel ? COL_GOLD : COL_DIM);
-        drawBoxText(bx, by, bw, bh, buttons[i].label, sel ? 0.94 : 0.82, sel ? COL_WHITE : COL_GRAY, TEXT_ALIGN_CENTER, 10);
+        drawBoxText(
+            bx,
+            by,
+            bw,
+            bh,
+            buttons[i].label,
+            sel ? 0.94 : 0.82,
+            sel ? COL_WHITE : COL_GRAY,
+            TEXT_ALIGN_CENTER,
+            10
+        );
     }
-    drawText(
-        320,
-        384,
-        tr("15 Baralhos  |  8 Apostas  |  150 Curingas  |  20 Desafios", "15 Decks  |  8 Stakes  |  150 Jokers  |  20 Challenges"),
-        0.64,
-        COL_GRAY,
-        TEXT_ALIGN_CENTER
-    );
+    drawText(320, 384, "15 Decks  |  8 Stakes  |  150 Jokers  |  20 Challenges", 0.64, COL_GRAY, TEXT_ALIGN_CENTER);
     drawBottomControlsBar([
-        { btn: "up", label: tr("Mover", "Move") },
-        { btn: "cross", label: tr("Selecionar", "Select") },
-        { btn: "triangle", label: tr("Perfil", "Profile") },
-        { btn: "select", label: ui.lang === "EN" ? "Lang: EN" : "Idioma: PT" },
+        { btn: "up", label: "Move" },
+        { btn: "cross", label: "Select" },
+        { btn: "triangle", label: "Profile" },
     ]);
 }
 function handleTitleInput(pad, nav) {
@@ -7213,10 +7285,6 @@ function handleTitleInput(pad, nav) {
     } else if (nav.down(pad)) {
         ui.titleCursor = (ui.titleCursor + 1) % 4;
         playSfx("card1");
-    } else if (pad.justPressed(Pads.SELECT)) {
-        ui.lang = ui.lang === "EN" ? "PT" : "EN";
-        syncSettingsAndSave();
-        playSfx("button");
     } else if (pad.justPressed(Pads.TRIANGLE)) {
         ui.profileCur = ui.saveData ? ui.saveData.activeProfile : 0;
         ui.profileConfirmReset = false;
@@ -7250,7 +7318,7 @@ function handleTitleInput(pad, nav) {
 function drawProfileScreen() {
     drawSwirlBackground(1);
     drawPanel(26, 14, 588, 392, COL_DARK_PANEL, COL_GOLD);
-    drawText(320, 22, tr("PERFIS DE JOGADOR", "PLAYER PROFILES"), 1.00, COL_GOLD, TEXT_ALIGN_CENTER);
+    drawText(320, 22, "PLAYER PROFILES", 1.0, COL_GOLD, TEXT_ALIGN_CENTER);
     const saveData = ui.saveData;
     const profiles = saveData ? saveData.profiles : [ui.profile];
     for (let i = 0; i < 3; i++) {
@@ -7265,24 +7333,36 @@ function drawProfileScreen() {
             176,
             52,
             selected ? COL_HUD_BOX : COL_INNER_PANEL,
-            selected ? COL_GOLD : (isActive ? COL_GREEN : COL_DIM),
+            selected ? COL_GOLD : isActive ? COL_GREEN : COL_DIM,
             true
         );
-        const title = (p ? p.name : "P" + (i + 1)) + (isActive ? tr(" (ATIVO)", " (ACTIVE)") : "");
+        const title = (p ? p.name : "P" + (i + 1)) + (isActive ? " (ACTIVE)" : "");
         drawBoxText(px + 6, py + 4, 164, 22, title, 0.72, isActive ? COL_GREEN : COL_WHITE, TEXT_ALIGN_CENTER, 4);
         const m = computeProgressMetrics(p);
-        const sub = (p && p.allUnlocked ? tr("Tudo Desbl.", "Unlock All") : ("C+ " + m.deckStickers + "/120  Ch " + m.challengesDone + "/20"));
+        const sub = p && p.allUnlocked ? "Unlock All" : "C+ " + m.deckStickers + "/120  Ch " + m.challengesDone + "/20";
         drawBoxText(px + 6, py + 27, 164, 20, sub, 0.54, COL_GOLD, TEXT_ALIGN_CENTER, 4);
     }
     const targetProf = profiles[ui.profileCur] || profiles[0];
     const m = computeProgressMetrics(targetProf);
     drawPanel(44, 116, 552, 134, COL_INNER_PANEL, COL_DIM);
-    drawText(58, 122, tr("PROGRESSO DE COMPLETUDE", "COMPLETION PROGRESS") + "  [" + ui.saveStatus + "]", 0.68, COL_GOLD, TEXT_ALIGN_LEFT);
+    drawText(58, 122, "COMPLETION PROGRESS  [" + ui.saveStatus + "]", 0.68, COL_GOLD, TEXT_ALIGN_LEFT);
     const statRows = [
-        { label: tr("Completionist+ (Baralhos x Apostas)", "Completionist+ (Decks x Stakes)"), val: m.deckStickers + " / " + m.deckStickersMax, col: m.completionistPlus ? COL_GOLD : COL_CHIPS },
-        { label: tr("Completionist++ (Curingas x Apostas)", "Completionist++ (Jokers x Stakes)"), val: m.jokerStickers + " / " + m.jokerStickersMax, col: m.completionistPlusPlus ? COL_GOLD : COL_MULT },
-        { label: tr("Desafios Concluídos", "Challenges Completed"), val: m.challengesDone + " / " + m.challengesMax, col: COL_GREEN },
-        { label: tr("Desbloqueios (Baralhos / Curingas)", "Unlocked (Decks / Jokers / Vouch.)"), val: m.decksUnlocked + "/15  |  " + m.jokersUnlocked + "/150  |  " + m.vouchersUnlocked + "/32", col: COL_WHITE },
+        {
+            label: "Completionist+ (Decks x Stakes)",
+            val: m.deckStickers + " / " + m.deckStickersMax,
+            col: m.completionistPlus ? COL_GOLD : COL_CHIPS,
+        },
+        {
+            label: "Completionist++ (Jokers x Stakes)",
+            val: m.jokerStickers + " / " + m.jokerStickersMax,
+            col: m.completionistPlusPlus ? COL_GOLD : COL_MULT,
+        },
+        { label: "Challenges Completed", val: m.challengesDone + " / " + m.challengesMax, col: COL_GREEN },
+        {
+            label: "Unlocked (Decks / Jokers / Vouch.)",
+            val: m.decksUnlocked + "/15  |  " + m.jokersUnlocked + "/150  |  " + m.vouchersUnlocked + "/32",
+            col: COL_WHITE,
+        },
     ];
     for (let r = 0; r < statRows.length; r++) {
         const sy = 148 + r * 24;
@@ -7292,19 +7372,18 @@ function drawProfileScreen() {
     }
     const actions = [
         {
-            label: (saveData && saveData.activeProfile === ui.profileCur)
-                ? tr("Usar este Perfil (Ativo)", "Use This Profile (Active)")
-                : tr("Carregar / Ativar Perfil", "Load / Activate Profile"),
+            label:
+                saveData && saveData.activeProfile === ui.profileCur
+                    ? "Use This Profile (Active)"
+                    : "Load / Activate Profile",
             col: COL_CHIPS,
         },
         {
-            label: tr("Desbloquear Tudo: ", "Unlock All: ") + ((targetProf && targetProf.allUnlocked) ? tr("LIGADO (Conquistas Off)", "ON (Achievements Off)") : tr("DESLIGADO", "OFF")),
-            col: (targetProf && targetProf.allUnlocked) ? COL_ORANGE : COL_GREEN,
+            label: "Unlock All: " + (targetProf && targetProf.allUnlocked ? "ON (Achievements Off)" : "OFF"),
+            col: targetProf && targetProf.allUnlocked ? COL_ORANGE : COL_GREEN,
         },
         {
-            label: ui.profileConfirmReset
-                ? tr("CONFIRMAR RESET? Aperte [X] novamente", "CONFIRM RESET? Press [X] again")
-                : tr("Resetar Progresso deste Perfil", "Reset Profile Progress"),
+            label: ui.profileConfirmReset ? "CONFIRM RESET? Press [X] again" : "Reset Profile Progress",
             col: COL_MULT,
         },
     ];
@@ -7315,10 +7394,10 @@ function drawProfileScreen() {
         drawBoxText(70, ay, 500, 34, actions[a].label, 0.72, actions[a].col, TEXT_ALIGN_CENTER, 8);
     }
     drawBottomControlsBar([
-        { btn: "left", label: tr("Perfil P1-P3", "Slot P1-P3") },
-        { btn: "up", label: tr("Ação", "Action") },
-        { btn: "cross", label: tr("Confirmar", "Confirm") },
-        { btn: "circle", label: tr("Voltar", "Back") },
+        { btn: "left", label: "Slot P1-P3" },
+        { btn: "up", label: "Action" },
+        { btn: "cross", label: "Confirm" },
+        { btn: "circle", label: "Back" },
     ]);
 }
 function handleProfileInput(pad, nav) {
@@ -7347,14 +7426,14 @@ function handleProfileInput(pad, nav) {
             persistSaveData(ui.saveData);
             ui.saveStatus = getLastSaveStatus();
             playSfx("button");
-            showBanner(tr("Perfil ativo: ", "Active profile: ") + target.name, COL_GOLD, 90);
+            showBanner("Active profile: " + target.name, COL_GOLD, 90);
         } else if (ui.optionsCursor === 1) {
             const on = toggleProfileUnlockAll(target);
             if (ui.saveData.activeProfile === ui.profileCur) ui.profile = target;
             persistSaveData(ui.saveData);
             ui.saveStatus = getLastSaveStatus();
             playSfx("button");
-            showBanner(on ? tr("Tudo Desbloqueado: ON", "Unlock All: ON") : tr("Tudo Desbloqueado: OFF", "Unlock All: OFF"), COL_ORANGE, 90);
+            showBanner(on ? "Unlock All: ON" : "Unlock All: OFF", COL_ORANGE, 90);
         } else if (ui.optionsCursor === 2) {
             if (!ui.profileConfirmReset) {
                 ui.profileConfirmReset = true;
@@ -7370,7 +7449,7 @@ function handleProfileInput(pad, nav) {
                 persistSaveData(ui.saveData);
                 ui.saveStatus = getLastSaveStatus();
                 playSfx("cancel");
-                showBanner(tr("Perfil resetado!", "Profile reset!"), COL_MULT, 90);
+                showBanner("Profile reset!", COL_MULT, 90);
             }
         }
     } else if (pad.justPressed(Pads.CIRCLE)) {
@@ -7382,11 +7461,8 @@ function handleProfileInput(pad, nav) {
 function drawNewRunScreen() {
     drawSwirlBackground(0);
     drawPanel(24, 10, 592, 398, COL_DARK_PANEL, COL_GOLD);
-    drawText(42, 16, tr("NOVA PARTIDA", "NEW RUN"), 0.88, COL_GOLD, TEXT_ALIGN_LEFT);
-    const tabs = [
-        tr("PADRÃO", "STANDARD"),
-        tr("DESAFIOS", "CHALLENGES") + " (20)",
-    ];
+    drawText(42, 16, "NEW RUN", 0.88, COL_GOLD, TEXT_ALIGN_LEFT);
+    const tabs = ["STANDARD", "CHALLENGES (20)"];
     for (let t = 0; t < 2; t++) {
         const tx = t === 0 ? 318 : 458;
         const tw = t === 0 ? 132 : 144;
@@ -7406,9 +7482,16 @@ function drawNewRunScreen() {
     const stakeUnlocked = isStakeUnlockedForDeck(prof, deckDef.id, ui.selectedStakeLevel);
     const row0Active = ui.setupRow === 0;
     drawPanel(40, 48, 560, 120, COL_INNER_PANEL, row0Active ? COL_GOLD : COL_DIM);
-    drawText(54, 53, tr("BARALHO", "DECK") + " (" + (ui.selectedDeckIdx + 1) + "/" + DECK_DEFS.length + ")", 0.68, row0Active ? COL_GOLD : COL_GRAY, TEXT_ALIGN_LEFT);
+    drawText(
+        54,
+        53,
+        "DECK (" + (ui.selectedDeckIdx + 1) + "/" + DECK_DEFS.length + ")",
+        0.68,
+        row0Active ? COL_GOLD : COL_GRAY,
+        TEXT_ALIGN_LEFT
+    );
     if (row0Active) {
-        drawText(586, 53, "< [Left / Right] >", 0.60, COL_GOLD, TEXT_ALIGN_RIGHT);
+        drawText(586, 53, "< [Left / Right] >", 0.6, COL_GOLD, TEXT_ALIGN_RIGHT);
     }
     if (deckUnlocked) {
         drawDeckBackSprite(deckDef.id, 56, 78, 54, 74);
@@ -7416,23 +7499,40 @@ function drawNewRunScreen() {
     } else {
         drawRect(56, 78, 54, 74, COL_HUD_WELL);
         drawRoundedBox(56, 78, 54, 74, COL_HUD_WELL, COL_MULT, true);
-        drawBoxText(56, 78, 54, 74, tr("BLQ", "LOCK"), 0.64, COL_MULT, TEXT_ALIGN_CENTER, 4);
+        drawBoxText(56, 78, 54, 74, "LOCK", 0.64, COL_MULT, TEXT_ALIGN_CENTER, 4);
     }
     drawFittedText(
         124,
         74,
-        deckUnlocked ? locName(deckDef.id, deckDef.name) : (locName(deckDef.id, deckDef.name) + tr("  [BLOQUEADO]", "  [LOCKED]")),
+        deckUnlocked ? locName(deckDef.id, deckDef.name) : locName(deckDef.id, deckDef.name) + "  [LOCKED]",
         0.88,
         deckUnlocked ? COL_WHITE : COL_MULT,
         TEXT_ALIGN_LEFT,
         458,
-        0.60
+        0.6
     );
     const dDesc = deckUnlocked ? locDesc(deckDef.id, null, [deckDef.name]) : locUnlockText(deckDef.id);
-    drawWrappedTextFit(124, 106, 458, 54, dDesc.join(" "), 0.66, 0.46, deckUnlocked ? COL_GRAY : COL_GOLD, TEXT_ALIGN_LEFT);
+    drawWrappedTextFit(
+        124,
+        106,
+        458,
+        54,
+        dDesc.join(" "),
+        0.66,
+        0.46,
+        deckUnlocked ? COL_GRAY : COL_GOLD,
+        TEXT_ALIGN_LEFT
+    );
     const row1Active = ui.setupRow === 1;
     drawPanel(40, 176, 560, 98, COL_INNER_PANEL, row1Active ? COL_GOLD : COL_DIM);
-    drawText(54, 181, tr("APOSTA (STAKE)", "STAKE") + " (" + ui.selectedStakeLevel + "/" + STAKE_DEFS.length + ")", 0.68, row1Active ? COL_GOLD : COL_GRAY, TEXT_ALIGN_LEFT);
+    drawText(
+        54,
+        181,
+        "STAKE (" + ui.selectedStakeLevel + "/" + STAKE_DEFS.length + ")",
+        0.68,
+        row1Active ? COL_GOLD : COL_GRAY,
+        TEXT_ALIGN_LEFT
+    );
     for (let s = 0; s < STAKE_DEFS.length; s++) {
         const cx = 336 + s * 30;
         const cy = 180;
@@ -7447,11 +7547,11 @@ function drawNewRunScreen() {
         }
     }
     drawStakeChipSprite(ui.selectedStakeLevel, 60, 214, 42);
-    const sCol = stakeUnlocked ? (STAKE_COLORS[ui.selectedStakeLevel - 1] || COL_WHITE) : COL_MULT;
+    const sCol = stakeUnlocked ? STAKE_COLORS[ui.selectedStakeLevel - 1] || COL_WHITE : COL_MULT;
     drawFittedText(
         118,
         202,
-        locName(stakeDef.id, stakeDef.name) + (stakeUnlocked ? "" : tr("  [BLOQUEADA]", "  [LOCKED]")),
+        locName(stakeDef.id, stakeDef.name) + (stakeUnlocked ? "" : "  [LOCKED]"),
         0.84,
         sCol,
         TEXT_ALIGN_LEFT,
@@ -7460,19 +7560,31 @@ function drawNewRunScreen() {
     );
     const sDesc = stakeUnlocked
         ? locDesc(stakeDef.id, null, [stakeDef.name])
-        : (!deckUnlocked
-            ? [tr("Desbloqueie este baralho primeiro", "Unlock this deck first")]
-            : [tr("Vença este baralho na Aposta anterior para desbloquear", "Win with this deck on the previous Stake to unlock")]);
-    drawWrappedTextFit(118, 232, 464, 38, sDesc.join(" "), 0.64, 0.46, stakeUnlocked ? COL_GRAY : COL_GOLD, TEXT_ALIGN_LEFT);
+        : !deckUnlocked
+          ? ["Unlock this deck first"]
+          : ["Win with this deck on the previous Stake to unlock"];
+    drawWrappedTextFit(
+        118,
+        232,
+        464,
+        38,
+        sDesc.join(" "),
+        0.64,
+        0.46,
+        stakeUnlocked ? COL_GRAY : COL_GOLD,
+        TEXT_ALIGN_LEFT
+    );
     const row2Active = ui.setupRow === 2;
     drawPanel(40, 282, 560, 56, COL_INNER_PANEL, row2Active ? COL_GOLD : COL_DIM);
-    drawText(54, 287, tr("SEMENTE (SEED)", "SEEDED RUN"), 0.70, row2Active ? COL_GOLD : COL_GRAY, TEXT_ALIGN_LEFT);
+    drawText(54, 287, "SEEDED RUN", 0.7, row2Active ? COL_GOLD : COL_GRAY, TEXT_ALIGN_LEFT);
     drawFittedText(
         54,
         310,
         ui.seededMode
-            ? (ui.seedEditing ? tr("Editando: Cima/Baixo muda letra", "Editing: Up/Down changes char") : tr("Ativa - aperte [X] para editar", "Enabled - press [X] to edit"))
-            : tr("Aleatória (Off) - aperte [Quadrado]", "Random (Off) - press [Square] to Enable"),
+            ? ui.seedEditing
+                ? "Editing: Up/Down changes char"
+                : "Enabled - press [X] to edit"
+            : "Random (Off) - press [Square] to Enable",
         0.62,
         ui.seededMode ? COL_CHIPS : COL_DIM,
         TEXT_ALIGN_LEFT,
@@ -7489,38 +7601,59 @@ function drawNewRunScreen() {
             24,
             34,
             editingThis ? COL_HUD_BOX : COL_HUD_WELL,
-            editingThis ? COL_GOLD : (ui.seededMode ? COL_CHIPS : COL_DIM),
+            editingThis ? COL_GOLD : ui.seededMode ? COL_CHIPS : COL_DIM,
             true
         );
-        drawBoxText(sx, sy, 24, 34, ui.seededMode ? ui.seedChars[i] : "-", 0.84, ui.seededMode ? COL_WHITE : COL_DIM, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(
+            sx,
+            sy,
+            24,
+            34,
+            ui.seededMode ? ui.seedChars[i] : "-",
+            0.84,
+            ui.seededMode ? COL_WHITE : COL_DIM,
+            TEXT_ALIGN_CENTER,
+            2
+        );
     }
     const row3Active = ui.setupRow === 3;
     const canStart = deckUnlocked && stakeUnlocked;
-    drawPanel(180, 348, 280, 44, canStart ? (row3Active ? COL_GREEN : COL_HUD_BOX) : COL_HUD_WELL, canStart ? (row3Active ? COL_GOLD : COL_WHITE) : COL_MULT);
+    drawPanel(
+        180,
+        348,
+        280,
+        44,
+        canStart ? (row3Active ? COL_GREEN : COL_HUD_BOX) : COL_HUD_WELL,
+        canStart ? (row3Active ? COL_GOLD : COL_WHITE) : COL_MULT
+    );
     drawBoxText(
         180,
         348,
         280,
         44,
-        canStart ? tr("INICIAR PARTIDA", "PLAY") : tr("BLOQUEADO", "LOCKED"),
+        canStart ? "PLAY" : "LOCKED",
         0.94,
         canStart ? COL_WHITE : COL_MULT,
         TEXT_ALIGN_CENTER,
         10
     );
-    drawBottomControlsBar(ui.seedEditing ? [
-        { btn: "left", label: tr("Posição", "Cursor") },
-        { btn: "up", label: tr("Caractere", "Char") },
-        { btn: "cross", label: tr("Concluir", "Done") },
-        { btn: "circle", label: tr("Voltar", "Back") },
-    ] : [
-        { btn: "l1", label: tr("Aba", "Tab") },
-        { btn: "up", label: tr("Linha", "Row") },
-        { btn: "left", label: tr("Alternar", "Cycle") },
-        { btn: "square", label: tr("Seed", "Seed") },
-        { btn: "cross", label: canStart ? (ui.setupRow === 3 ? tr("Jogar!", "Play!") : tr("Editar / Jogar", "Select")) : tr("Bloq.", "Locked") },
-        { btn: "circle", label: tr("Voltar", "Back") },
-    ]);
+    drawBottomControlsBar(
+        ui.seedEditing
+            ? [
+                  { btn: "left", label: "Cursor" },
+                  { btn: "up", label: "Char" },
+                  { btn: "cross", label: "Done" },
+                  { btn: "circle", label: "Back" },
+              ]
+            : [
+                  { btn: "l1", label: "Tab" },
+                  { btn: "up", label: "Row" },
+                  { btn: "left", label: "Cycle" },
+                  { btn: "square", label: "Seed" },
+                  { btn: "cross", label: canStart ? (ui.setupRow === 3 ? "Play!" : "Select") : "Locked" },
+                  { btn: "circle", label: "Back" },
+              ]
+    );
 }
 function drawNewRunChallengesTab() {
     const prof = ui.profile;
@@ -7528,26 +7661,33 @@ function drawNewRunChallengesTab() {
     const unlocked = areChallengesUnlocked(prof);
     if (!unlocked) {
         drawPanel(60, 74, 520, 290, COL_INNER_PANEL, COL_MULT);
-        drawBoxText(80, 102, 480, 36, tr("DESAFIOS BLOQUEADOS", "CHALLENGES LOCKED"), 1.00, COL_MULT, TEXT_ALIGN_CENTER, 4);
+        drawBoxText(80, 102, 480, 36, "CHALLENGES LOCKED", 1.0, COL_MULT, TEXT_ALIGN_CENTER, 4);
         drawWrappedTextFit(
             320,
             158,
             460,
             90,
-            tr(
-                "Vença uma partida com pelo menos 5 baralhos diferentes para desbloquear os 20 Desafios (ou ative 'Desbloquear Tudo' no menu Perfil).",
-                "Win a run with at least 5 different decks to unlock all 20 Challenges (or toggle 'Unlock All' in the Profile menu)."
-            ),
+            "Win a run with at least 5 different decks to unlock all 20 Challenges (or toggle 'Unlock All' in the Profile menu).",
             0.76,
             0.52,
             COL_WHITE,
             TEXT_ALIGN_CENTER
         );
         drawRoundedBox(170, 270, 300, 36, COL_HUD_WELL, COL_GOLD, true);
-        drawBoxText(170, 270, 300, 36, tr("Progresso: ", "Progress: ") + metrics.distinctDeckWins + " / 5 " + tr("baralhos", "decks"), 0.72, COL_GOLD, TEXT_ALIGN_CENTER, 6);
+        drawBoxText(
+            170,
+            270,
+            300,
+            36,
+            "Progress: " + metrics.distinctDeckWins + " / 5 decks",
+            0.72,
+            COL_GOLD,
+            TEXT_ALIGN_CENTER,
+            6
+        );
         drawBottomControlsBar([
-            { btn: "l1", label: tr("Aba Padrão", "Standard Tab") },
-            { btn: "circle", label: tr("Voltar", "Back") },
+            { btn: "l1", label: "Standard Tab" },
+            { btn: "circle", label: "Back" },
         ]);
         return;
     }
@@ -7561,34 +7701,42 @@ function drawNewRunChallengesTab() {
         const ry = 54 + i * 33;
         const sel = idx === ui.challengeIdx;
         const won = isChallengeCompleted(prof, ch.id);
-        drawRoundedBox(42, ry, 208, 30, sel ? COL_HUD_BOX : COL_HUD_WELL, sel ? COL_GOLD : (won ? COL_GREEN : COL_DIM), true);
-        const prefix = (idx + 1) + ". ";
+        drawRoundedBox(
+            42,
+            ry,
+            208,
+            30,
+            sel ? COL_HUD_BOX : COL_HUD_WELL,
+            sel ? COL_GOLD : won ? COL_GREEN : COL_DIM,
+            true
+        );
+        const prefix = idx + 1 + ". ";
         const cTitle = prefix + locName(ch.id, ch.name);
-        drawBoxText(46, ry, 174, 30, cTitle, 0.56, sel ? COL_WHITE : (won ? COL_GREEN : COL_GRAY), TEXT_ALIGN_LEFT, 4);
-        if (won) drawBoxText(218, ry, 28, 30, "OK", 0.50, COL_GOLD, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(46, ry, 174, 30, cTitle, 0.56, sel ? COL_WHITE : won ? COL_GREEN : COL_GRAY, TEXT_ALIGN_LEFT, 4);
+        if (won) drawBoxText(218, ry, 28, 30, "OK", 0.5, COL_GOLD, TEXT_ALIGN_CENTER, 2);
     }
     const ch = CHALLENGE_DEFS[ui.challengeIdx] || CHALLENGE_DEFS[0];
     const chWon = isChallengeCompleted(prof, ch.id);
     drawPanel(264, 48, 340, 348, COL_INNER_PANEL, COL_GOLD);
-    drawFittedText(276, 56, "#" + ch.order + "  " + locName(ch.id, ch.name), 0.90, COL_GOLD, TEXT_ALIGN_LEFT, 260, 0.58);
+    drawFittedText(276, 56, "#" + ch.order + "  " + locName(ch.id, ch.name), 0.9, COL_GOLD, TEXT_ALIGN_LEFT, 260, 0.58);
     if (chWon) {
         drawRoundedBox(534, 54, 62, 22, COL_HUD_WELL, COL_GREEN, true);
-        drawBoxText(534, 54, 62, 22, tr("VENCI", "WON"), 0.54, COL_GREEN, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(534, 54, 62, 22, "WON", 0.54, COL_GREEN, TEXT_ALIGN_CENTER, 2);
     }
     drawRoundedBox(274, 86, 320, 148, COL_HUD_WELL, COL_DIM, true);
-    drawText(282, 90, tr("REGRAS", "RULES"), 0.56, COL_CHIPS, TEXT_ALIGN_LEFT);
+    drawText(282, 90, "RULES", 0.56, COL_CHIPS, TEXT_ALIGN_LEFT);
     const rulesText = [];
     const customRules = (ch.rules && ch.rules.custom) || [];
     const modRules = (ch.rules && ch.rules.modifiers) || [];
     for (let i = 0; i < customRules.length; i++) rulesText.push("- " + locChallengeRuleText(customRules[i], true));
     for (let i = 0; i < modRules.length; i++) rulesText.push("- " + locChallengeRuleText(modRules[i], false));
-    if (rulesText.length === 0) rulesText.push("- " + tr("Baralho ou Curingas especiais", "Special starting Jokers / Deck"));
+    if (rulesText.length === 0) rulesText.push("- Special starting Jokers / Deck");
     drawWrappedTextFit(282, 108, 304, 122, rulesText.join("  "), 0.56, 0.42, COL_WHITE, TEXT_ALIGN_LEFT);
     drawRoundedBox(274, 240, 320, 96, COL_HUD_WELL, COL_DIM, true);
-    drawText(282, 244, tr("INÍCIO DA PARTIDA", "STARTING LOADOUT"), 0.54, COL_PURPLE, TEXT_ALIGN_LEFT);
+    drawText(282, 244, "STARTING LOADOUT", 0.54, COL_PURPLE, TEXT_ALIGN_LEFT);
     const loadout = [];
     if (ch.jokers && ch.jokers.length > 0) {
-        const jNames = ch.jokers.map(j => {
+        const jNames = ch.jokers.map((j) => {
             const def = JOKER_BY_ID[j.id];
             let s = locName(j.id, def ? def.name : j.id);
             if (j.eternal) s += " [Et]";
@@ -7596,25 +7744,43 @@ function drawNewRunChallengesTab() {
             if (j.pinned) s += " [Pin]";
             return s;
         });
-        loadout.push(tr("Curingas: ", "Jokers: ") + jNames.join(", "));
+        loadout.push("Jokers: " + jNames.join(", "));
     }
     if (ch.vouchers && ch.vouchers.length > 0) {
-        loadout.push(tr("Cupons: ", "Vouchers: ") + ch.vouchers.map(v => locName(v, v)).join(", "));
+        loadout.push("Vouchers: " + ch.vouchers.map((v) => locName(v, v)).join(", "));
     }
     if (ch.consumeables && ch.consumeables.length > 0) {
-        loadout.push(tr("Consum.: ", "Consumables: ") + ch.consumeables.map(c => locName(c.id, c.id)).join(", "));
+        loadout.push("Consumables: " + ch.consumeables.map((c) => locName(c.id, c.id)).join(", "));
     }
-    if (ch.restrictions && ((ch.restrictions.banned_cards && ch.restrictions.banned_cards.length) || (ch.restrictions.banned_other && ch.restrictions.banned_other.length))) {
-        loadout.push(tr("Restrições ativas: ", "Banned items: ") + ((ch.restrictions.banned_cards ? ch.restrictions.banned_cards.length : 0) + (ch.restrictions.banned_other ? ch.restrictions.banned_other.length : 0)));
+    if (
+        ch.restrictions &&
+        ((ch.restrictions.banned_cards && ch.restrictions.banned_cards.length) ||
+            (ch.restrictions.banned_other && ch.restrictions.banned_other.length))
+    ) {
+        loadout.push(
+            "Banned items: " +
+                ((ch.restrictions.banned_cards ? ch.restrictions.banned_cards.length : 0) +
+                    (ch.restrictions.banned_other ? ch.restrictions.banned_other.length : 0))
+        );
     }
-    drawWrappedTextFit(282, 262, 304, 70, loadout.length > 0 ? loadout.join(" | ") : tr("Baralho padrão do Desafio", "Standard Challenge Deck"), 0.54, 0.42, COL_GRAY, TEXT_ALIGN_LEFT);
+    drawWrappedTextFit(
+        282,
+        262,
+        304,
+        70,
+        loadout.length > 0 ? loadout.join(" | ") : "Standard Challenge Deck",
+        0.54,
+        0.42,
+        COL_GRAY,
+        TEXT_ALIGN_LEFT
+    );
     drawPanel(294, 344, 280, 42, COL_GREEN, COL_GOLD);
-    drawBoxText(294, 344, 280, 42, tr("JOGAR DESAFIO", "START CHALLENGE"), 0.84, COL_WHITE, TEXT_ALIGN_CENTER, 8);
+    drawBoxText(294, 344, 280, 42, "START CHALLENGE", 0.84, COL_WHITE, TEXT_ALIGN_CENTER, 8);
     drawBottomControlsBar([
-        { btn: "l1", label: tr("Aba Padrão", "Standard Tab") },
-        { btn: "up", label: tr("Desafio", "Select Challenge") },
-        { btn: "cross", label: tr("Jogar!", "Play!") },
-        { btn: "circle", label: tr("Voltar", "Back") },
+        { btn: "l1", label: "Standard Tab" },
+        { btn: "up", label: "Select Challenge" },
+        { btn: "cross", label: "Play!" },
+        { btn: "circle", label: "Back" },
     ]);
 }
 function handleNewRunInput(pad, nav, startNewRunCb) {
@@ -7728,9 +7894,12 @@ function clampSelectedStakeToDeck() {
 }
 function tryLaunchStandardRun(startNewRunCb) {
     const deckDef = DECK_DEFS[ui.selectedDeckIdx] || DECK_DEFS[0];
-    if (!isKeyUnlocked(ui.profile, deckDef.id) || !isStakeUnlockedForDeck(ui.profile, deckDef.id, ui.selectedStakeLevel)) {
+    if (
+        !isKeyUnlocked(ui.profile, deckDef.id) ||
+        !isStakeUnlockedForDeck(ui.profile, deckDef.id, ui.selectedStakeLevel)
+    ) {
         playSfx("cancel");
-        showBanner(tr("Baralho ou Aposta bloqueado!", "Deck or Stake is locked!"), COL_MULT, 90);
+        showBanner("Deck or Stake is locked!", COL_MULT, 90);
         return;
     }
     startNewRunCb(null);
@@ -7738,54 +7907,42 @@ function tryLaunchStandardRun(startNewRunCb) {
 function getOptionRows(isPause) {
     const rows = [
         {
-            id: "lang",
-            label: tr("Idioma / Language", "Language / Idioma"),
-            val: ui.lang === "EN" ? "ENGLISH (EN)" : "PORTUGUÊS (PT-BR)",
-            col: COL_GOLD,
-        },
-        {
             id: "speed",
-            label: tr("Velocidade do Jogo", "Game Speed"),
+            label: "Game Speed",
             val: ui.gameSpeed + "x",
             col: COL_CHIPS,
         },
         {
             id: "hc",
-            label: tr("Alto Contraste (Daltonismo)", "High Contrast Cards"),
-            val: ui.highContrast ? tr("LIGADO", "ON") : tr("DESLIGADO", "OFF"),
+            label: "High Contrast Cards",
+            val: ui.highContrast ? "ON" : "OFF",
             col: COL_ORANGE,
         },
         {
             id: "stickers",
-            label: tr("Selos de Aposta no Jogo", "Display Stake Stickers"),
-            val: ui.showRunStickers ? tr("LIGADO", "ON") : tr("DESLIGADO", "OFF"),
+            label: "Display Stake Stickers",
+            val: ui.showRunStickers ? "ON" : "OFF",
             col: COL_GOLD,
         },
         {
-            id: "crt",
-            label: tr("Linhas CRT Scanlines", "CRT Scanlines"),
-            val: ui.crtEnabled ? tr("LIGADO", "ON") : tr("DESLIGADO", "OFF"),
-            col: COL_GREEN,
-        },
-        {
             id: "music",
-            label: tr("Música", "Music"),
-            val: ui.musicEnabled ? tr("LIGADA", "ON") : tr("DESLIGADA", "OFF"),
+            label: "Music",
+            val: ui.musicEnabled ? "ON" : "OFF",
             col: COL_PURPLE,
         },
         {
             id: "sfx",
-            label: tr("Efeitos Sonoros (SFX)", "Sound Effects (SFX)"),
-            val: ui.sfxEnabled ? tr("LIGADO", "ON") : tr("DESLIGADO", "OFF"),
+            label: "Sound Effects (SFX)",
+            val: ui.sfxEnabled ? "ON" : "OFF",
             col: COL_ORANGE,
         },
     ];
     if (isPause) {
-        rows.push({ id: "resume", label: tr("Continuar Partida", "Resume Run"), val: "", col: COL_WHITE });
-        rows.push({ id: "newrun", label: tr("Nova Partida", "New Run"), val: "", col: COL_CHIPS });
-        rows.push({ id: "quit",   label: tr("Menu Principal", "Main Menu"), val: "", col: COL_MULT });
+        rows.push({ id: "resume", label: "Resume Run", val: "", col: COL_WHITE });
+        rows.push({ id: "newrun", label: "New Run", val: "", col: COL_CHIPS });
+        rows.push({ id: "quit", label: "Main Menu", val: "", col: COL_MULT });
     } else {
-        rows.push({ id: "back", label: tr("Voltar ao Menu", "Back to Menu"), val: "", col: COL_WHITE });
+        rows.push({ id: "back", label: "Back to Menu", val: "", col: COL_WHITE });
     }
     return rows;
 }
@@ -7800,7 +7957,7 @@ function drawOptionsScreen(isPause) {
     const panelH = 60 + rows.length * rowH;
     const py = Math.round((414 - panelH) / 2);
     drawPanel(96, py, 448, panelH, COL_DARK_PANEL, COL_GOLD);
-    drawText(320, py + 10, isPause ? tr("PAUSA", "PAUSE") : tr("OPÇÕES", "OPTIONS"), 0.98, COL_GOLD, TEXT_ALIGN_CENTER);
+    drawText(320, py + 10, isPause ? "PAUSE" : "OPTIONS", 0.98, COL_GOLD, TEXT_ALIGN_CENTER);
     for (let i = 0; i < rows.length; i++) {
         const ry = py + 44 + i * rowH;
         const active = ui.optionsCursor === i;
@@ -7813,61 +7970,71 @@ function drawOptionsScreen(isPause) {
         }
     }
     drawBottomControlsBar([
-        { btn: "up", label: tr("Navegar", "Navigate") },
-        { btn: "cross", label: tr("Alterar / Confirmar", "Change / Select") },
-        { btn: "circle", label: tr("Voltar", "Back") },
+        { btn: "up", label: "Navigate" },
+        { btn: "cross", label: "Change / Select" },
+        { btn: "circle", label: "Back" },
     ]);
 }
-function toggleOptionRow(rowId, isPause, startNewRunCb) {
-    if (rowId === "lang") {
-        ui.lang = ui.lang === "EN" ? "PT" : "EN";
-        syncSettingsAndSave();
-        playSfx("button");
-    } else if (rowId === "speed") {
-        ui.gameSpeed = ui.gameSpeed === 1 ? 2 : (ui.gameSpeed === 2 ? 4 : 1);
-        syncSettingsAndSave();
-        playSfx("button");
-    } else if (rowId === "hc") {
-        ui.highContrast = !ui.highContrast;
-        syncSettingsAndSave();
-        playSfx("button");
-    } else if (rowId === "stickers") {
-        ui.showRunStickers = !ui.showRunStickers;
-        syncSettingsAndSave();
-        playSfx("button");
-    } else if (rowId === "crt") {
-        ui.crtEnabled = !ui.crtEnabled;
-        syncSettingsAndSave();
-        playSfx("button");
-    } else if (rowId === "music") {
-        ui.musicEnabled = !ui.musicEnabled;
-        if (!ui.musicEnabled) stopMusic();
-        else {
-            const isBoss = !!(ui.run && ui.run.activeBlind && ui.run.activeBlind.proto && ui.run.activeBlind.proto.isBoss);
-            playMusic(isBoss ? "music4.wav" : "music1.wav");
-        }
-        syncSettingsAndSave();
-        playSfx("button");
-    } else if (rowId === "sfx") {
-        ui.sfxEnabled = !ui.sfxEnabled;
-        syncSettingsAndSave();
-        if (ui.sfxEnabled) playSfx("button");
-    } else if (rowId === "resume") {
-        playSfx("button");
-        ui.screen = UI_IN_RUN;
-    } else if (rowId === "newrun") {
-        playSfx("button");
-        if (startNewRunCb) startNewRunCb(ui.run ? ui.run.challengeId : null);
-    } else if (rowId === "quit") {
-        playSfx("cancel");
-        ui.run = null;
-        ui.scoringAnim = null;
-        ui.discardAnim = null;
-        ui.screen = UI_TITLE;
-        playMusic("music1.wav");
-    } else if (rowId === "back") {
-        playSfx("button");
-        ui.screen = UI_TITLE;
+function toggleOptionRow(rowId, _isPause, startNewRunCb) {
+    switch (rowId) {
+        case "speed":
+            ui.gameSpeed = ui.gameSpeed === 1 ? 2 : ui.gameSpeed === 2 ? 4 : 1;
+            syncSettingsAndSave();
+            playSfx("button");
+            break;
+        case "hc":
+            ui.highContrast = !ui.highContrast;
+            syncSettingsAndSave();
+            playSfx("button");
+            break;
+        case "stickers":
+            ui.showRunStickers = !ui.showRunStickers;
+            syncSettingsAndSave();
+            playSfx("button");
+            break;
+        case "music":
+            ui.musicEnabled = !ui.musicEnabled;
+            if (!ui.musicEnabled) {
+                stopMusic();
+            } else {
+                const isBoss = !!(
+                    ui.run &&
+                    ui.run.activeBlind &&
+                    ui.run.activeBlind.proto &&
+                    ui.run.activeBlind.proto.isBoss
+                );
+                playMusic(isBoss ? "music4.wav" : "music1.wav");
+            }
+            syncSettingsAndSave();
+            playSfx("button");
+            break;
+        case "sfx":
+            ui.sfxEnabled = !ui.sfxEnabled;
+            syncSettingsAndSave();
+            if (ui.sfxEnabled) playSfx("button");
+            break;
+        case "resume":
+            playSfx("button");
+            ui.screen = UI_IN_RUN;
+            break;
+        case "newrun":
+            playSfx("button");
+            if (startNewRunCb) startNewRunCb(ui.run ? ui.run.challengeId : null);
+            break;
+        case "quit":
+            playSfx("cancel");
+            ui.run = null;
+            ui.scoringAnim = null;
+            ui.discardAnim = null;
+            ui.screen = UI_TITLE;
+            playMusic("music1.wav");
+            break;
+        case "back":
+            playSfx("button");
+            ui.screen = UI_TITLE;
+            break;
+        default:
+            assertNever(rowId);
     }
 }
 function handleOptionsInput(pad, nav, isPause, startNewRunCb) {
@@ -7890,28 +8057,112 @@ function handleOptionsInput(pad, nav, isPause, startNewRunCb) {
     }
 }
 const COLLECTION_TABS = [
-    { kind: "Joker",    pt: "Curingas",   en: "Jokers",    shortPt: "Cur", shortEn: "Jkr", arr: JOKER_DEFS,    cols: 6, rows: 3, cellW: 46, cellH: 62 },
-    { kind: "Tarot",    pt: "Tarôs",      en: "Tarots",    shortPt: "Tar", shortEn: "Tar", arr: TAROT_DEFS,    cols: 6, rows: 3, cellW: 46, cellH: 62 },
-    { kind: "Planet",   pt: "Planetas",   en: "Planets",   shortPt: "Pln", shortEn: "Pln", arr: PLANET_DEFS,   cols: 6, rows: 2, cellW: 46, cellH: 62 },
-    { kind: "Spectral", pt: "Espectrais", en: "Spectrals", shortPt: "Esp", shortEn: "Spc", arr: SPECTRAL_DEFS, cols: 6, rows: 3, cellW: 46, cellH: 62 },
-    { kind: "Voucher",  pt: "Cupons",     en: "Vouchers",  shortPt: "Cup", shortEn: "Vch", arr: VOUCHER_DEFS,  cols: 6, rows: 3, cellW: 46, cellH: 62 },
-    { kind: "Booster",  pt: "Pacotes",    en: "Boosters",  shortPt: "Pac", shortEn: "Pck", arr: BOOSTER_DEFS,  cols: 6, rows: 3, cellW: 46, cellH: 62 },
-    { kind: "Tag",      pt: "Marcas",     en: "Tags",      shortPt: "Mar", shortEn: "Tag", arr: TAG_DEFS,      cols: 6, rows: 4, cellW: 46, cellH: 46 },
-    { kind: "Blind",    pt: "Blinds",     en: "Blinds",    shortPt: "Bln", shortEn: "Bln", arr: BLIND_DEFS,    cols: 6, rows: 3, cellW: 46, cellH: 52 },
-    { kind: "Deck",     pt: "Baralhos",   en: "Decks",     shortPt: "Bar", shortEn: "Dck", arr: DECK_DEFS,     cols: 5, rows: 3, cellW: 54, cellH: 72 },
-    { kind: "Stake",    pt: "Apostas",    en: "Stakes",    shortPt: "Apo", shortEn: "Stk", arr: STAKE_DEFS,    cols: 4, rows: 2, cellW: 60, cellH: 60 },
+    { kind: "Joker", label: "Jokers", short: "Jkr", arr: JOKER_DEFS, cols: 6, rows: 3, cellW: 46, cellH: 62 },
+    { kind: "Tarot", label: "Tarots", short: "Tar", arr: TAROT_DEFS, cols: 6, rows: 3, cellW: 46, cellH: 62 },
+    { kind: "Planet", label: "Planets", short: "Pln", arr: PLANET_DEFS, cols: 6, rows: 2, cellW: 46, cellH: 62 },
+    { kind: "Spectral", label: "Spectrals", short: "Spc", arr: SPECTRAL_DEFS, cols: 6, rows: 3, cellW: 46, cellH: 62 },
+    { kind: "Voucher", label: "Vouchers", short: "Vch", arr: VOUCHER_DEFS, cols: 6, rows: 3, cellW: 46, cellH: 62 },
+    { kind: "Booster", label: "Boosters", short: "Pck", arr: BOOSTER_DEFS, cols: 6, rows: 3, cellW: 46, cellH: 62 },
+    { kind: "Tag", label: "Tags", short: "Tag", arr: TAG_DEFS, cols: 6, rows: 4, cellW: 46, cellH: 46 },
+    { kind: "Blind", label: "Blinds", short: "Bln", arr: BLIND_DEFS, cols: 6, rows: 3, cellW: 46, cellH: 52 },
+    { kind: "Deck", label: "Decks", short: "Dck", arr: DECK_DEFS, cols: 5, rows: 3, cellW: 54, cellH: 72 },
+    { kind: "Stake", label: "Stakes", short: "Stk", arr: STAKE_DEFS, cols: 4, rows: 2, cellW: 60, cellH: 60 },
 ];
 function getItemCollectionState(kind, item, prof) {
-    const unlocked = (kind === "Joker" || kind === "Voucher" || kind === "Deck")
-        ? isKeyUnlocked(prof, item.id)
-        : true;
+    const unlocked = kind === "Joker" || kind === "Voucher" || kind === "Deck" ? isKeyUnlocked(prof, item.id) : true;
     let discovered = true;
     if (!unlocked) {
         discovered = false;
-    } else if (kind === "Joker" || kind === "Tarot" || kind === "Planet" || kind === "Spectral" || kind === "Voucher" || kind === "Blind") {
+    } else if (
+        kind === "Joker" ||
+        kind === "Tarot" ||
+        kind === "Planet" ||
+        kind === "Spectral" ||
+        kind === "Voucher" ||
+        kind === "Blind"
+    ) {
         discovered = isKeyDiscovered(prof, item.id);
     }
     return { unlocked, discovered };
+}
+function drawCollectionItemSprite(kind, item, prof, ix, iy, isDetail) {
+    switch (kind) {
+        case "Joker":
+            drawJokerSprite(
+                item,
+                isDetail ? ix - 28 : ix + 5,
+                isDetail ? iy : iy + 4,
+                isDetail ? 56 : 36,
+                isDetail ? 82 : 54,
+                { stakeSticker: getJokerMaxStake(prof, item.id) }
+            );
+            break;
+        case "Tarot":
+        case "Planet":
+        case "Spectral":
+            drawConsumableSprite(
+                item,
+                isDetail ? ix - 28 : ix + 5,
+                isDetail ? iy : iy + 4,
+                isDetail ? 56 : 36,
+                isDetail ? 78 : 52
+            );
+            break;
+        case "Voucher":
+            drawVoucherSprite(
+((item)),
+                isDetail ? ix - 28 : ix + 4,
+                isDetail ? iy : iy + 4,
+                isDetail ? 56 : 38,
+                isDetail ? 78 : 52
+            );
+            break;
+        case "Booster":
+            drawBoosterSprite(
+                item,
+                isDetail ? ix - 28 : ix + 4,
+                isDetail ? iy : iy + 4,
+                isDetail ? 56 : 38,
+                isDetail ? 78 : 52
+            );
+            break;
+        case "Tag":
+            drawTagSprite(
+((item)),
+                isDetail ? ix - 24 : ix + 6,
+                isDetail ? 96 : iy + 6,
+                isDetail ? 48 : 34
+            );
+            break;
+        case "Blind":
+            drawBlindSprite(
+((item)),
+                isDetail ? ix - 26 : ix + 3,
+                isDetail ? 94 : iy + 6,
+                isDetail ? 52 : 40
+            );
+            break;
+        case "Deck": {
+            const dx = isDetail ? ix - 28 : ix + 2;
+            const dy = isDetail ? 84 : iy + 2;
+            const dw = isDetail ? 56 : 50;
+            const dh = isDetail ? 76 : 68;
+            drawDeckBackSprite(item.id, dx, dy, dw, dh);
+            const dStake = getDeckMaxStake(prof, item.id);
+            if (dStake > 0) drawStakeStickerSprite(dStake, dx, dy, dw, dh);
+            break;
+        }
+        case "Stake":
+            drawStakeChipSprite(
+                item.level || 1,
+                isDetail ? ix - 24 : ix + 10,
+                isDetail ? 96 : iy + 10,
+                isDetail ? 48 : 40
+            );
+            break;
+        default:
+            assertNever(kind);
+    }
 }
 function drawCollectionScreen() {
     drawSwirlBackground(1);
@@ -7920,13 +8171,29 @@ function drawCollectionScreen() {
     const prof = ui.profile;
     const metrics = computeProgressMetrics(prof);
     drawPanel(18, 10, 604, 52, COL_DARK_PANEL, COL_GOLD);
-    drawText(28, 13, tr("COLEÇÃO", "COLLECTION"), 0.80, COL_GOLD, TEXT_ALIGN_LEFT);
-    drawText(158, 15, "C+ " + metrics.deckStickers + "/120  C++ " + metrics.jokerStickers + "/1200", 0.56, COL_CHIPS, TEXT_ALIGN_LEFT);
-    drawFittedText(610, 14, "[L1] < " + tr(tab.pt, tab.en) + " (" + list.length + ") > [R1]", 0.66, COL_WHITE, TEXT_ALIGN_RIGHT, 252, 0.48);
+    drawText(28, 13, "COLLECTION", 0.8, COL_GOLD, TEXT_ALIGN_LEFT);
+    drawText(
+        158,
+        15,
+        "C+ " + metrics.deckStickers + "/120  C++ " + metrics.jokerStickers + "/1200",
+        0.56,
+        COL_CHIPS,
+        TEXT_ALIGN_LEFT
+    );
+    drawFittedText(
+        610,
+        14,
+        "[L1] < " + tab.label + " (" + list.length + ") > [R1]",
+        0.66,
+        COL_WHITE,
+        TEXT_ALIGN_RIGHT,
+        252,
+        0.48
+    );
     let tx = 30;
     for (let t = 0; t < COLLECTION_TABS.length; t++) {
         const active = t === ui.colTab;
-        const lbl = tr(COLLECTION_TABS[t].shortPt, COLLECTION_TABS[t].shortEn);
+        const lbl = COLLECTION_TABS[t].short;
         drawRoundedBox(tx, 37, 56, 20, active ? COL_GOLD : COL_INNER_PANEL, active ? COL_WHITE : COL_DIM, true);
         drawBoxText(tx, 37, 56, 20, lbl, 0.56, active ? COL_BLACK : COL_GRAY, TEXT_ALIGN_CENTER, 2);
         tx += 58;
@@ -7956,32 +8223,16 @@ function drawCollectionScreen() {
         }
         if (!st.unlocked) {
             drawRoundedBox(ix + 4, iy + 4, tab.cellW - 8, tab.cellH - 8, COL_HUD_WELL, COL_MULT, true);
-            drawBoxText(ix + 4, iy + 4, tab.cellW - 8, tab.cellH - 8, tr("BLQ", "LCK"), 0.52, COL_MULT, TEXT_ALIGN_CENTER, 2);
+            drawBoxText(ix + 4, iy + 4, tab.cellW - 8, tab.cellH - 8, "LCK", 0.52, COL_MULT, TEXT_ALIGN_CENTER, 2);
         } else if (!st.discovered) {
             drawRoundedBox(ix + 4, iy + 4, tab.cellW - 8, tab.cellH - 8, COL_HUD_BOX, COL_DIM, true);
             drawBoxText(ix + 4, iy + 4, tab.cellW - 8, tab.cellH - 8, "?", 0.84, COL_GRAY, TEXT_ALIGN_CENTER, 2);
-        } else if (tab.kind === "Joker") {
-            drawJokerSprite(item, ix + 5, iy + 4, 36, 54, { stakeSticker: getJokerMaxStake(prof, item.id) });
-        } else if (tab.kind === "Tarot" || tab.kind === "Planet" || tab.kind === "Spectral") {
-            drawConsumableSprite(item, ix + 5, iy + 4, 36, 52);
-        } else if (tab.kind === "Voucher") {
-            drawVoucherSprite(item, ix + 4, iy + 4, 38, 52);
-        } else if (tab.kind === "Booster") {
-            drawBoosterSprite(item, ix + 4, iy + 4, 38, 52);
-        } else if (tab.kind === "Tag") {
-            drawTagSprite(item, ix + 6, iy + 6, 34);
-        } else if (tab.kind === "Blind") {
-            drawBlindSprite(item, ix + 3, iy + 6, 40);
-        } else if (tab.kind === "Deck") {
-            drawDeckBackSprite(item.id, ix + 2, iy + 2, 50, 68);
-            const dStake = getDeckMaxStake(prof, item.id);
-            if (dStake > 0) drawStakeStickerSprite(dStake, ix + 2, iy + 2, 50, 68);
-        } else if (tab.kind === "Stake") {
-            drawStakeChipSprite(item.level, ix + 10, iy + 10, 40);
+        } else {
+            drawCollectionItemSprite(tab.kind, item, prof, ix, iy, false);
         }
     }
     if (maxRow >= tab.rows) {
-        drawText(190, 384, (ui.colCursor + 1) + " / " + list.length, 0.68, COL_GRAY, TEXT_ALIGN_CENTER);
+        drawText(190, 384, ui.colCursor + 1 + " / " + list.length, 0.68, COL_GRAY, TEXT_ALIGN_CENTER);
     }
     drawPanel(370, 68, 252, 336, COL_DARK_PANEL, COL_GOLD);
     const sel = list[ui.colCursor];
@@ -7990,8 +8241,8 @@ function drawCollectionScreen() {
         const st = getItemCollectionState(tab.kind, sel, prof);
         if (!st.unlocked) {
             drawRoundedBox(cx - 28, 86, 56, 78, COL_HUD_WELL, COL_MULT, true);
-            drawBoxText(cx - 28, 86, 56, 78, tr("BLOQ", "LOCK"), 0.72, COL_MULT, TEXT_ALIGN_CENTER, 4);
-            drawFittedText(cx, 175, tr("BLOQUEADO", "LOCKED"), 0.86, COL_MULT, TEXT_ALIGN_CENTER, 232, 0.54);
+            drawBoxText(cx - 28, 86, 56, 78, "LOCK", 0.72, COL_MULT, TEXT_ALIGN_CENTER, 4);
+            drawFittedText(cx, 175, "LOCKED", 0.86, COL_MULT, TEXT_ALIGN_CENTER, 232, 0.54);
             drawRoundedBox(382, 228, 228, 162, COL_INNER_PANEL, COL_MULT, true);
             const uLines = locUnlockText(sel.id);
             drawWrappedTextFit(496, 238, 208, 142, uLines.join(" "), 0.68, 0.46, COL_GOLD, TEXT_ALIGN_CENTER);
@@ -8005,45 +8256,36 @@ function drawCollectionScreen() {
                 238,
                 208,
                 142,
-                tr("Desbloqueado! Encontre durante uma partida sem seed para descobrir.", "Unlocked! Find during an unseeded run to discover."),
+                "Unlocked! Find during an unseeded run to discover.",
                 0.66,
                 0.46,
                 COL_GRAY,
                 TEXT_ALIGN_CENTER
             );
         } else {
-            if (tab.kind === "Joker") drawJokerSprite(sel, cx - 28, 86, 56, 82, { stakeSticker: getJokerMaxStake(prof, sel.id) });
-            else if (tab.kind === "Tarot" || tab.kind === "Planet" || tab.kind === "Spectral") {
-                drawConsumableSprite(sel, cx - 28, 86, 56, 78);
-            } else if (tab.kind === "Voucher") drawVoucherSprite(sel, cx - 28, 86, 56, 78);
-            else if (tab.kind === "Booster") drawBoosterSprite(sel, cx - 28, 86, 56, 78);
-            else if (tab.kind === "Tag") drawTagSprite(sel, cx - 24, 96, 48);
-            else if (tab.kind === "Blind") drawBlindSprite(sel, cx - 26, 94, 52);
-            else if (tab.kind === "Deck") {
-                drawDeckBackSprite(sel.id, cx - 28, 84, 56, 76);
-                const dSt = getDeckMaxStake(prof, sel.id);
-                if (dSt > 0) drawStakeStickerSprite(dSt, cx - 28, 84, 56, 76);
-            } else if (tab.kind === "Stake") drawStakeChipSprite(sel.level, cx - 24, 96, 48);
+            drawCollectionItemSprite(tab.kind, sel, prof, cx, 86, true);
             drawFittedText(cx, 175, locName(sel.id, sel.name), 0.86, COL_GOLD, TEXT_ALIGN_CENTER, 232, 0.54);
             let badge = "";
             let bCol = COL_GRAY;
             if (tab.kind === "Joker") {
                 const jSt = getJokerMaxStake(prof, sel.id);
-                badge = locRarityName(sel.rarity) + "  |  $" + sel.cost + (jSt > 0 ? ("  |  " + jSt + "/8") : "");
-                bCol = RARITY_COLORS[(sel.rarity || 1) - 1] || COL_CHIPS;
+                const rarity = sel.rarity || 1;
+                badge = locRarityName(rarity) + "  |  $" + (sel.cost || 0) + (jSt > 0 ? "  |  " + jSt + "/8" : "");
+                bCol = RARITY_COLORS[rarity - 1] || COL_CHIPS;
             } else if (tab.kind === "Deck") {
                 const dSt = getDeckMaxStake(prof, sel.id);
-                badge = tr("Melhor Aposta: ", "Best Stake: ") + dSt + " / 8";
-                bCol = dSt > 0 ? (STAKE_COLORS[dSt - 1] || COL_GOLD) : COL_GRAY;
+                badge = "Best Stake: " + dSt + " / 8";
+                bCol = dSt > 0 ? STAKE_COLORS[dSt - 1] || COL_GOLD : COL_GRAY;
             } else if (sel.cost) {
-                badge = tr("Custo: $", "Cost: $") + sel.cost;
+                badge = "Cost: $" + sel.cost;
                 bCol = COL_GOLD;
             } else if (tab.kind === "Blind") {
-                badge = (sel.isBoss ? tr("Chefe  |  ", "Boss  |  ") : "") + sel.mult + "x  |  $" + sel.dollars;
+                badge = (sel.isBoss ? "Boss  |  " : "") + (sel.mult || 1) + "x  |  $" + (sel.dollars || 0);
                 bCol = COL_MULT;
             } else if (tab.kind === "Stake") {
-                badge = tr("Nível ", "Level ") + sel.level;
-                bCol = STAKE_COLORS[(sel.level || 1) - 1] || COL_WHITE;
+                const lvl = sel.level || 1;
+                badge = "Level " + lvl;
+                bCol = STAKE_COLORS[lvl - 1] || COL_WHITE;
             }
             if (badge) {
                 drawFittedText(cx, 202, badge, 0.68, bCol, TEXT_ALIGN_CENTER, 232, 0.48);
@@ -8054,9 +8296,9 @@ function drawCollectionScreen() {
         }
     }
     drawBottomControlsBar([
-        { btn: "l1", label: tr("Aba", "Tab") },
-        { btn: "left", label: tr("Navegar", "Move") },
-        { btn: "circle", label: tr("Voltar", "Back") },
+        { btn: "l1", label: "Tab" },
+        { btn: "left", label: "Move" },
+        { btn: "circle", label: "Back" },
     ]);
 }
 function handleCollectionInput(pad, nav) {
@@ -8094,7 +8336,7 @@ function handleCollectionInput(pad, nav) {
 
 // ---- src/ui/screens.js ----
 function getStageBlindProto(run, stage) {
-    const id = stage === "Small" ? "bl_small" : (stage === "Big" ? "bl_big" : run.bossChoice);
+    const id = stage === "Small" ? "bl_small" : stage === "Big" ? "bl_big" : run.bossChoice;
     return BLIND_BY_ID[id] || BLIND_BY_ID["bl_small"];
 }
 function selectedHandIndices(run) {
@@ -8112,7 +8354,8 @@ function clampCursors(run) {
     if (ui.consCursor >= run.consumables.length) ui.consCursor = Math.max(0, run.consumables.length - 1);
     if (run.shop) {
         if (ui.shopCardCursor >= run.shop.jokers.length) ui.shopCardCursor = Math.max(0, run.shop.jokers.length - 1);
-        if (ui.shopVoucherCursor >= run.shop.vouchers.length) ui.shopVoucherCursor = Math.max(0, run.shop.vouchers.length - 1);
+        if (ui.shopVoucherCursor >= run.shop.vouchers.length)
+            ui.shopVoucherCursor = Math.max(0, run.shop.vouchers.length - 1);
         if (ui.shopPackCursor >= run.shop.packs.length) ui.shopPackCursor = Math.max(0, run.shop.packs.length - 1);
     }
     if (run.pack) {
@@ -8125,44 +8368,92 @@ function getFullDeckCount(run) {
 }
 const RANKS_DESC = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2];
 const RANK_SHORT_BY_ID = {
-    14: "A", 13: "K", 12: "Q", 11: "J", 10: "10",
-    9: "9", 8: "8", 7: "7", 6: "6", 5: "5", 4: "4", 3: "3", 2: "2",
+    14: "A",
+    13: "K",
+    12: "Q",
+    11: "J",
+    10: "10",
+    9: "9",
+    8: "8",
+    7: "7",
+    6: "6",
+    5: "5",
+    4: "4",
+    3: "3",
+    2: "2",
 };
 function suitDarkTextColor(suit) {
     if (ui.highContrast) {
-        if (suit === "Hearts") return COL_HC_HEARTS;
-        if (suit === "Diamonds") return COL_HC_DIAMONDS_DK;
-        if (suit === "Clubs") return COL_HC_CLUBS_DK;
-        return COL_HC_SPADES;
+        switch (suit) {
+            case "Hearts":
+                return COL_HC_HEARTS;
+            case "Diamonds":
+                return COL_HC_DIAMONDS_DK;
+            case "Clubs":
+                return COL_HC_CLUBS_DK;
+            case "Spades":
+                return COL_HC_SPADES;
+            default:
+                return assertNever(suit);
+        }
     }
-    if (suit === "Hearts") return COL_SUIT_HEARTS;
-    if (suit === "Diamonds") return COL_SUIT_DIAMONDS_DK;
-    if (suit === "Clubs") return COL_SUIT_CLUBS;
-    return COL_SUIT_SPADES;
+    switch (suit) {
+        case "Hearts":
+            return COL_SUIT_HEARTS;
+        case "Diamonds":
+            return COL_SUIT_DIAMONDS_DK;
+        case "Clubs":
+            return COL_SUIT_CLUBS;
+        case "Spades":
+            return COL_SUIT_SPADES;
+        default:
+            return assertNever(suit);
+    }
 }
 function suitPanelTextColor(suit) {
     if (ui.highContrast) {
-        if (suit === "Hearts") return COL_HC_HEARTS;
-        if (suit === "Diamonds") return COL_HC_DIAMONDS;
-        if (suit === "Clubs") return COL_HC_CLUBS;
-        return COL_HC_SPADES_LT;
+        switch (suit) {
+            case "Hearts":
+                return COL_HC_HEARTS;
+            case "Diamonds":
+                return COL_HC_DIAMONDS;
+            case "Clubs":
+                return COL_HC_CLUBS;
+            case "Spades":
+                return COL_HC_SPADES_LT;
+            default:
+                return assertNever(suit);
+        }
     }
-    if (suit === "Hearts") return COL_SUIT_HEARTS;
-    if (suit === "Diamonds") return COL_SUIT_DIAMONDS;
-    if (suit === "Clubs") return COL_SUIT_CLUBS_LT;
-    return COL_SUIT_SPADES_LT;
+    switch (suit) {
+        case "Hearts":
+            return COL_SUIT_HEARTS;
+        case "Diamonds":
+            return COL_SUIT_DIAMONDS;
+        case "Clubs":
+            return COL_SUIT_CLUBS_LT;
+        case "Spades":
+            return COL_SUIT_SPADES_LT;
+        default:
+            return assertNever(suit);
+    }
 }
 function suitShortName(suit) {
-    if (suit === "Spades") return tr("Esp", "Spd");
-    if (suit === "Hearts") return tr("Cop", "Hrt");
-    if (suit === "Clubs") return tr("Pau", "Clb");
-    return tr("Our", "Dia");
+    switch (suit) {
+        case "Spades":
+            return "Spd";
+        case "Hearts":
+            return "Hrt";
+        case "Clubs":
+            return "Clb";
+        case "Diamonds":
+            return "Dia";
+        default:
+            return assertNever(suit);
+    }
 }
 function suitFullName(suit) {
-    if (suit === "Spades") return tr("Espadas", "Spades");
-    if (suit === "Hearts") return tr("Copas", "Hearts");
-    if (suit === "Clubs") return tr("Paus", "Clubs");
-    return tr("Ouros", "Diamonds");
+    return suit;
 }
 function computeDeckStats(run, remainingOnly) {
     const emptyCounts = () => ({ Spades: 0, Hearts: 0, Clubs: 0, Diamonds: 0 });
@@ -8174,7 +8465,7 @@ function computeDeckStats(run, remainingOnly) {
     });
     const base = {
         suitCounts: emptyCounts(),
-        rankCounts: Object.create(null),
+        rankCounts: (Object.create(null)),
         suitRankCounts: makeSuitRank(),
         stones: 0,
         aces: 0,
@@ -8183,7 +8474,7 @@ function computeDeckStats(run, remainingOnly) {
     };
     const eff = {
         suitCounts: emptyCounts(),
-        rankCounts: Object.create(null),
+        rankCounts: (Object.create(null)),
         stones: 0,
         aces: 0,
         faceCards: 0,
@@ -8252,7 +8543,7 @@ function computeDeckStats(run, remainingOnly) {
             }
         }
     }
-    const effectiveDiffers = (
+    const effectiveDiffers =
         base.aces !== eff.aces ||
         base.faceCards !== eff.faceCards ||
         base.numberedCards !== eff.numberedCards ||
@@ -8260,8 +8551,7 @@ function computeDeckStats(run, remainingOnly) {
         base.suitCounts.Spades !== eff.suitCounts.Spades ||
         base.suitCounts.Hearts !== eff.suitCounts.Hearts ||
         base.suitCounts.Clubs !== eff.suitCounts.Clubs ||
-        base.suitCounts.Diamonds !== eff.suitCounts.Diamonds
-    );
+        base.suitCounts.Diamonds !== eff.suitCounts.Diamonds;
     return {
         remainingCount,
         totalCount,
@@ -8281,20 +8571,20 @@ function drawLeftHud(run) {
     const anim = ui.scoringAnim;
     drawPanel(8, 8, 152, 398, COL_HUD_BG, COL_HUD_BORDER);
     const active = run.activeBlind;
-    const proto = active ? active.proto : getStageBlindProto(run, run.blindOnDeck);
+    const proto = active ? active.proto : getStageBlindProto(run, (run.blindOnDeck));
     let hdrCol = COL_CHIPS;
     if (proto.id === "bl_big") hdrCol = COL_BIG_BLIND;
     else if (proto.isBoss) hdrCol = COL_BOSS_BLIND;
     drawRoundedBox(14, 13, 140, 24, hdrCol, COL_WHITE, true);
-    drawBoxText(14, 13, 140, 24, locName(proto.id, proto.name), 0.70, COL_WHITE, TEXT_ALIGN_CENTER, 6);
+    drawBoxText(14, 13, 140, 24, locName(proto.id, proto.name), 0.7, COL_WHITE, TEXT_ALIGN_CENTER, 6);
     drawRoundedBox(14, 41, 140, 48, COL_HUD_WELL, COL_DIM, true);
     drawBlindSprite(proto, 18, 46, 38);
     const targetScore = active ? active.chips : run.blindRequirement(proto, run.blindAnte);
-    drawBoxText(58, 43, 94, 16, tr("Meta", "Score at least"), 0.54, COL_GRAY, TEXT_ALIGN_CENTER, 2);
+    drawBoxText(58, 43, 94, 16, "Score at least", 0.54, COL_GRAY, TEXT_ALIGN_CENTER, 2);
     drawBoxText(58, 59, 94, 26, formatNumber(targetScore), 0.84, COL_GOLD, TEXT_ALIGN_CENTER, 2);
     const dispScore = anim ? anim.roundScore : run.chips;
     drawRoundedBox(14, 93, 140, 38, COL_HUD_BOX, COL_DIM, true);
-    drawBoxText(18, 94, 132, 15, tr("Pontuação", "Round score"), 0.54, COL_GRAY, TEXT_ALIGN_LEFT, 2);
+    drawBoxText(18, 94, 132, 15, "Round score", 0.54, COL_GRAY, TEXT_ALIGN_LEFT, 2);
     drawBoxText(18, 108, 132, 22, formatNumber(dispScore), 0.86, COL_WHITE, TEXT_ALIGN_CENTER, 2);
     let handLabel = "-";
     let levelLbl = "";
@@ -8302,20 +8592,20 @@ function drawLeftHud(run) {
     let dMult = 0;
     if (anim) {
         handLabel = locName(anim.handType, anim.handType);
-        levelLbl = tr("Nv.", "Lv.") + anim.level;
+        levelLbl = "Lv." + anim.level;
         dChips = Math.round(anim.curChips);
         dMult = Number(anim.curMult.toFixed(1));
     } else if (run.state === "PLAYING") {
         const prev = run.previewSelectedHand();
         if (prev) {
             handLabel = locName(prev.handType, prev.handType);
-            levelLbl = tr("Nv.", "Lv.") + prev.level;
+            levelLbl = "Lv." + prev.level;
             dChips = prev.chips;
             dMult = prev.mult;
         }
     }
     drawRoundedBox(14, 135, 140, 68, COL_HUD_WELL, COL_DIM, true);
-    drawBoxText(16, 137, 136, 18, handLabel, 0.70, COL_WHITE, TEXT_ALIGN_CENTER, 4);
+    drawBoxText(16, 137, 136, 18, handLabel, 0.7, COL_WHITE, TEXT_ALIGN_CENTER, 4);
     if (levelLbl) {
         drawBoxText(16, 154, 136, 15, levelLbl, 0.56, COL_GOLD, TEXT_ALIGN_CENTER, 4);
     }
@@ -8325,19 +8615,19 @@ function drawLeftHud(run) {
     drawRoundedBox(91, 171, 58, 26, COL_MULT, COL_WHITE, true);
     drawBoxText(91, 171, 58, 26, String(dMult), 0.78, COL_WHITE, TEXT_ALIGN_CENTER, 3);
     drawRoundedBox(14, 207, 68, 42, COL_HUD_BOX, COL_DIM, true);
-    drawBoxText(14, 208, 68, 16, tr("Mãos", "Hands"), 0.56, COL_GRAY, TEXT_ALIGN_CENTER, 3);
+    drawBoxText(14, 208, 68, 16, "Hands", 0.56, COL_GRAY, TEXT_ALIGN_CENTER, 3);
     drawBoxText(14, 223, 68, 24, String(run.handsLeft), 0.92, COL_CHIPS, TEXT_ALIGN_CENTER, 3);
     drawRoundedBox(86, 207, 68, 42, COL_HUD_BOX, COL_DIM, true);
-    drawBoxText(86, 208, 68, 16, tr("Descartes", "Discards"), 0.56, COL_GRAY, TEXT_ALIGN_CENTER, 3);
+    drawBoxText(86, 208, 68, 16, "Discards", 0.56, COL_GRAY, TEXT_ALIGN_CENTER, 3);
     drawBoxText(86, 223, 68, 24, String(run.discardsLeft), 0.92, COL_MULT, TEXT_ALIGN_CENTER, 3);
     drawRoundedBox(14, 253, 140, 30, COL_HUD_BOX, COL_DIM, true);
     drawBoxText(14, 253, 140, 30, "$" + run.dollars, 0.94, COL_GOLD, TEXT_ALIGN_CENTER, 6);
     drawRoundedBox(14, 287, 68, 40, COL_HUD_BOX, COL_DIM, true);
-    drawBoxText(14, 288, 68, 15, tr("Aposta", "Ante"), 0.56, COL_GRAY, TEXT_ALIGN_CENTER, 3);
-    drawBoxText(14, 302, 68, 23, run.ante + "/8", 0.80, COL_ORANGE, TEXT_ALIGN_CENTER, 3);
+    drawBoxText(14, 288, 68, 15, "Ante", 0.56, COL_GRAY, TEXT_ALIGN_CENTER, 3);
+    drawBoxText(14, 302, 68, 23, run.ante + "/8", 0.8, COL_ORANGE, TEXT_ALIGN_CENTER, 3);
     drawRoundedBox(86, 287, 68, 40, COL_HUD_BOX, COL_DIM, true);
-    drawBoxText(86, 288, 68, 15, tr("Rodada", "Round"), 0.56, COL_GRAY, TEXT_ALIGN_CENTER, 3);
-    drawBoxText(86, 302, 68, 23, String(run.round), 0.80, COL_ORANGE, TEXT_ALIGN_CENTER, 3);
+    drawBoxText(86, 288, 68, 15, "Round", 0.56, COL_GRAY, TEXT_ALIGN_CENTER, 3);
+    drawBoxText(86, 302, 68, 23, String(run.round), 0.8, COL_ORANGE, TEXT_ALIGN_CENTER, 3);
     drawRoundedBox(14, 331, 140, 69, COL_HUD_WELL, COL_DIM, true);
     drawDeckBackSprite(run.deckKey, 19, 338, 38, 52);
     drawStakeChipSprite(run.stakeLevel, 42, 374, 18);
@@ -8353,13 +8643,23 @@ function drawLeftHud(run) {
             if (td) drawTagSprite(td, 63 + t * 20, 376, 18);
         }
     } else {
-        drawBoxText(61, 375, 90, 19, tr("[R2] Baralho", "[R2] Deck"), 0.50, COL_GRAY, TEXT_ALIGN_LEFT, 2);
+        drawBoxText(61, 375, 90, 19, "[R2] Deck", 0.5, COL_GRAY, TEXT_ALIGN_LEFT, 2);
     }
 }
-function drawTopTrays(run, allowFocusHighlight) {
-    const jTrayActive = allowFocusHighlight && ui.focusZone === 1;
+function drawTopTrays(run, activeZone = -1) {
+    const jTrayActive = activeZone === 1;
     drawPanel(168, 8, 268, 96, COL_FELT_TRAY, jTrayActive ? COL_GOLD : COL_DIM);
-    drawBoxText(174, 10, 256, 18, tr("Curingas", "Jokers") + " " + run.jokers.length + "/" + run.jokerSlots, 0.62, jTrayActive ? COL_GOLD : COL_GRAY, TEXT_ALIGN_LEFT, 2);
+    drawBoxText(
+        174,
+        10,
+        256,
+        18,
+        "Jokers " + run.jokers.length + "/" + run.jokerSlots,
+        0.62,
+        jTrayActive ? COL_GOLD : COL_GRAY,
+        TEXT_ALIGN_LEFT,
+        2
+    );
     const jCount = run.jokers.length;
     const jW = 42;
     const jH = 60;
@@ -8373,11 +8673,24 @@ function drawTopTrays(run, allowFocusHighlight) {
         if (focused) {
             drawRoundedBox(jx - 3, jy - 3, jW + 6, jH + 6, COL_HUD_BOX, ui.reorderMode ? COL_CHIPS : COL_GOLD, true);
         }
-        drawJokerSprite(j, jx, jy, jW, jH, { stakeSticker: showStickers ? getJokerMaxStake(ui.profile, j.id) : 0, deckKey: run.deckKey });
+        drawJokerSprite(j, jx, jy, jW, jH, {
+            stakeSticker: showStickers ? getJokerMaxStake(ui.profile, j.id) : 0,
+            deckKey: run.deckKey,
+        });
     }
-    const cTrayActive = allowFocusHighlight && ui.focusZone === 2;
+    const cTrayActive = activeZone === 2;
     drawPanel(444, 8, 188, 96, COL_FELT_TRAY, cTrayActive ? COL_GOLD : COL_DIM);
-    drawBoxText(450, 10, 176, 18, tr("Consumíveis", "Consumables") + " " + run.consumables.length + "/" + run.consumableSlots, 0.62, cTrayActive ? COL_GOLD : COL_GRAY, TEXT_ALIGN_LEFT, 2);
+    drawBoxText(
+        450,
+        10,
+        176,
+        18,
+        "Consumables " + run.consumables.length + "/" + run.consumableSlots,
+        0.62,
+        cTrayActive ? COL_GOLD : COL_GRAY,
+        TEXT_ALIGN_LEFT,
+        2
+    );
     const cCount = run.consumables.length;
     const cW = 40;
     const cH = 56;
@@ -8396,9 +8709,9 @@ function drawTopTrays(run, allowFocusHighlight) {
 function drawBlindSelectScreen(run) {
     drawSwirlBackground(1);
     drawLeftHud(run);
-    drawTopTrays(run, false);
+    drawTopTrays(run, -1);
     drawPanel(168, 110, 464, 296, COL_DARK_PANEL, COL_DIM);
-    drawText(400, 116, tr("ESCOLHA SEU BLIND", "SELECT YOUR BLIND"), 0.86, COL_GOLD, TEXT_ALIGN_CENTER);
+    drawText(400, 116, "SELECT YOUR BLIND", 0.86, COL_GOLD, TEXT_ALIGN_CENTER);
     const stages = ["Small", "Big", "Boss"];
     for (let i = 0; i < 3; i++) {
         const st = stages[i];
@@ -8413,34 +8726,54 @@ function drawBlindSelectScreen(run) {
         const border = isCurrent ? COL_GOLD : COL_DIM;
         const fill = isCurrent ? COL_HUD_BOX : COL_INNER_PANEL;
         drawPanel(bx, by, bw, bh, fill, border);
-        const pillCol = i === 0 ? COL_CHIPS : (i === 1 ? COL_BIG_BLIND : COL_BOSS_BLIND);
+        const pillCol = i === 0 ? COL_CHIPS : i === 1 ? COL_BIG_BLIND : COL_BOSS_BLIND;
         drawRoundedBox(bx + 8, by + 8, bw - 16, 22, pillCol, isCurrent ? COL_WHITE : COL_DIM, true);
         drawBoxText(bx + 8, by + 8, bw - 16, 22, locName(proto.id, proto.name), 0.66, COL_WHITE, TEXT_ALIGN_CENTER, 4);
         drawBlindSprite(proto, bx + bw / 2 - 20, by + 35, 40);
         const req = run.blindRequirement(proto, run.blindAnte);
-        drawBoxText(bx + 8, by + 77, bw - 16, 15, tr("Meta", "Score"), 0.54, COL_GRAY, TEXT_ALIGN_CENTER, 2);
-        drawBoxText(bx + 8, by + 91, bw - 16, 20, formatNumber(req), 0.80, COL_MULT, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(bx + 8, by + 77, bw - 16, 15, "Score", 0.54, COL_GRAY, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(bx + 8, by + 91, bw - 16, 20, formatNumber(req), 0.8, COL_MULT, TEXT_ALIGN_CENTER, 2);
         const rew = run.blindReward(proto);
-        drawBoxText(bx + 8, by + 113, bw - 16, 18, tr("Recompensa: $", "Reward: $") + rew, 0.62, COL_GOLD, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(bx + 8, by + 113, bw - 16, 18, "Reward: $" + rew, 0.62, COL_GOLD, TEXT_ALIGN_CENTER, 2);
         if (defeated) {
             drawRoundedBox(bx + 16, by + 174, bw - 32, 26, COL_GREEN, COL_WHITE, true);
-            drawBoxText(bx + 16, by + 174, bw - 32, 26, tr("DERROTADO", "DEFEATED"), 0.64, COL_WHITE, TEXT_ALIGN_CENTER, 4);
+            drawBoxText(bx + 16, by + 174, bw - 32, 26, "DEFEATED", 0.64, COL_WHITE, TEXT_ALIGN_CENTER, 4);
         } else if (skipped) {
             drawRoundedBox(bx + 16, by + 174, bw - 32, 26, COL_HUD_WELL, COL_GRAY, true);
-            drawBoxText(bx + 16, by + 174, bw - 32, 26, tr("PULADO", "SKIPPED"), 0.64, COL_GRAY, TEXT_ALIGN_CENTER, 4);
+            drawBoxText(bx + 16, by + 174, bw - 32, 26, "SKIPPED", 0.64, COL_GRAY, TEXT_ALIGN_CENTER, 4);
         } else if (i < 2) {
             const tagKey = i === 0 ? run.blindTagSmall : run.blindTagBig;
             const td = TAG_BY_ID[tagKey];
             drawRoundedBox(bx + 8, by + 135, bw - 16, 109, COL_HUD_WELL, isCurrent ? COL_CHIPS : COL_DIM, true);
             if (td) {
                 drawTagSprite(td, bx + bw / 2 - 13, by + 140, 26);
-                drawBoxText(bx + 10, by + 167, bw - 20, 17, locName(td.id, td.name), 0.56, COL_GOLD, TEXT_ALIGN_CENTER, 2);
+                drawBoxText(
+                    bx + 10,
+                    by + 167,
+                    bw - 20,
+                    17,
+                    locName(td.id, td.name),
+                    0.56,
+                    COL_GOLD,
+                    TEXT_ALIGN_CENTER,
+                    2
+                );
                 let tagText = locDesc(td.id, run, [td.name]).join(" ");
                 if (td.id === "tag_orbital") {
                     const oh = run.orbitalChoice(st);
-                    tagText = "+3 " + locName(oh, oh);
+                    if (oh) tagText = "+3 " + locName(oh, oh);
                 }
-                drawWrappedTextFit(bx + bw / 2, by + 188, bw - 22, 50, tagText, 0.56, 0.42, COL_WHITE, TEXT_ALIGN_CENTER);
+                drawWrappedTextFit(
+                    bx + bw / 2,
+                    by + 188,
+                    bw - 22,
+                    50,
+                    tagText,
+                    0.56,
+                    0.42,
+                    COL_WHITE,
+                    TEXT_ALIGN_CENTER
+                );
             }
         } else {
             drawRoundedBox(bx + 8, by + 135, bw - 16, 109, COL_HUD_WELL, isCurrent ? COL_BOSS_BLIND : COL_DIM, true);
@@ -8451,12 +8784,12 @@ function drawBlindSelectScreen(run) {
     const canReroll = run.canRerollBoss();
     const canSkip = run.blindOnDeck !== "Boss";
     drawBottomControlsBar([
-        { btn: "cross", label: tr("Jogar Blind", "Select Blind") },
-        canSkip ? { btn: "triangle", label: tr("Pular (Tag)", "Skip Blind") } : null,
-        canReroll ? { btn: "square", label: tr("Rerolar Boss $10", "Reroll Boss $10") } : null,
-        { btn: "select", label: tr("Info Run", "Run Info") },
-        { btn: "r2", label: tr("Baralho", "View Deck") },
-        { btn: "start", label: tr("Pausa", "Pause") },
+        { btn: "cross", label: "Select Blind" },
+        canSkip ? { btn: "triangle", label: "Skip Blind" } : null,
+        canReroll ? { btn: "square", label: "Reroll Boss $10" } : null,
+        { btn: "select", label: "Run Info" },
+        { btn: "r2", label: "View Deck" },
+        { btn: "start", label: "Pause" },
     ]);
 }
 function handleBlindSelectInput(pad, run) {
@@ -8464,7 +8797,7 @@ function handleBlindSelectInput(pad, run) {
         const res = run.selectBlind();
         if (res.ok) {
             playSfx("whoosh");
-            playMusic((run.activeBlind && run.activeBlind.proto.isBoss) ? "music4.wav" : "music1.wav");
+            playMusic(run.activeBlind && run.activeBlind.proto.isBoss ? "music4.wav" : "music1.wav");
             ui.focusZone = 0;
             ui.reorderMode = false;
             clampCursors(run);
@@ -8477,7 +8810,7 @@ function handleBlindSelectInput(pad, run) {
         if (res.ok) {
             playSfx("coin1");
             clampCursors(run);
-            if (run.state === "SHOP") showBanner(tr("Indo à Loja", "Entering Shop"), COL_GOLD);
+            if (run.state === "SHOP") showBanner("Entering Shop", COL_GOLD);
         } else {
             playSfx("cancel");
         }
@@ -8485,7 +8818,7 @@ function handleBlindSelectInput(pad, run) {
         const res = run.rerollBoss();
         if (res.ok) {
             playSfx("other1");
-            showBanner(tr("Boss Rerolado!", "Boss Rerolled!"), COL_GOLD);
+            showBanner("Boss Rerolled!", COL_GOLD);
         } else {
             playSfx("cancel");
         }
@@ -8504,7 +8837,7 @@ function handleBlindSelectInput(pad, run) {
     }
 }
 function startScoringAnimation(playRes, prevChips) {
-    const r = playRes.result;
+    const r = (playRes.result);
     const playedCards = r.playedCards || [];
     for (let i = 0; i < playedCards.length; i++) {
         playedCards[i].animY = 0;
@@ -8534,7 +8867,8 @@ function stepScoringAnimation(run) {
     const anim = ui.scoringAnim;
     if (!anim) return;
     for (let i = 0; i < anim.playedCards.length; i++) {
-        if (anim.playedCards[i].popScale > 0) anim.playedCards[i].popScale = Math.max(0, anim.playedCards[i].popScale - 1);
+        if (anim.playedCards[i].popScale > 0)
+            anim.playedCards[i].popScale = Math.max(0, anim.playedCards[i].popScale - 1);
     }
     for (let i = 0; i < run.hand.length; i++) {
         if (run.hand[i].popScale > 0) run.hand[i].popScale = Math.max(0, run.hand[i].popScale - 1);
@@ -8542,7 +8876,7 @@ function stepScoringAnimation(run) {
     for (let i = 0; i < run.jokers.length; i++) {
         if (run.jokers[i].popScale > 0) run.jokers[i].popScale = Math.max(0, run.jokers[i].popScale - 1);
     }
-    const stepDelay = ui.gameSpeed >= 4 ? 5 : (ui.gameSpeed >= 2 ? 10 : 18);
+    const stepDelay = ui.gameSpeed >= 4 ? 5 : ui.gameSpeed >= 2 ? 10 : 18;
     anim.tick++;
     if (anim.tick < stepDelay) return;
     anim.tick = 0;
@@ -8559,17 +8893,17 @@ function stepScoringAnimation(run) {
         if (ev.dMult) parts.push((ev.dMult > 0 ? "+" : "") + ev.dMult + "M");
         if (ev.xMult && ev.xMult !== 1) parts.push("X" + Number(ev.xMult.toFixed(2)));
         if (ev.dMoney) parts.push((ev.dMoney > 0 ? "+$" : "-$") + Math.abs(ev.dMoney));
-        if (ev.retrigger) parts.push(tr("Repetir!", "Again!"));
-        if (ev.kind === "card_debuffed" || ev.kind === "hand_debuffed") parts.push(tr("Debuff!", "Debuff!"));
-        if (ev.kind === "glass_shatter") parts.push(tr("Quebrou!", "Shattered!"));
-        if (ev.kind === "plasma") parts.push(tr("Equilibrado", "Balanced"));
+        if (ev.retrigger) parts.push("Again!");
+        if (ev.kind === "card_debuffed" || ev.kind === "hand_debuffed") parts.push("Debuff!");
+        if (ev.kind === "glass_shatter") parts.push("Shattered!");
+        if (ev.kind === "plasma") parts.push("Balanced");
         anim.popLabel = parts.join(" ");
         if (ev.kind === "glass_shatter") {
             anim.popColor = COL_ENH_GLASS;
             playSfx("glass1");
         } else if (ev.kind === "joker_edition" && ev.joker) {
-            anim.popColor = ev.joker.edition === "foil" ? COL_CHIPS : (ev.joker.edition === "holo" ? COL_MULT : COL_GOLD);
-            playSfx(ev.joker.edition === "foil" ? "foil1" : (ev.joker.edition === "holo" ? "holo1" : "polychrome1"));
+            anim.popColor = ev.joker.edition === "foil" ? COL_CHIPS : ev.joker.edition === "holo" ? COL_MULT : COL_GOLD;
+            playSfx(ev.joker.edition === "foil" ? "foil1" : ev.joker.edition === "holo" ? "holo1" : "polychrome1");
         } else if (ev.xMult && ev.xMult > 1) {
             anim.popColor = COL_MULT;
             playSfx("multhit2");
@@ -8633,12 +8967,17 @@ function stepDiscardAnimation(run) {
 function drawQuickDeckPeek(run) {
     const stats = computeDeckStats(run, true);
     const deckTitle = locName(run.deckKey, run.deckDef ? run.deckDef.name : run.deckKey);
-    const remStr = tr("Restante(s): ", "Remaining: ") + stats.remainingCount + "/" + stats.totalCount + (stats.hasFaceDown ? " (?)" : "") +
-        (stats.base.stones > 0 ? ("  |  " + tr("Pedras: ", "Stones: ") + stats.base.stones) : "");
+    const remStr =
+        "Remaining: " +
+        stats.remainingCount +
+        "/" +
+        stats.totalCount +
+        (stats.hasFaceDown ? " (?)" : "") +
+        (stats.base.stones > 0 ? "  |  Stones: " + stats.base.stones : "");
     drawBoxText(174, 112, 134, 20, deckTitle, 0.62, COL_GOLD, TEXT_ALIGN_LEFT, 2);
     drawBoxText(308, 112, 202, 20, remStr, 0.58, COL_WHITE, TEXT_ALIGN_CENTER, 2);
-    drawBoxText(510, 112, 116, 20, tr("[X] Ver Baralho", "[X] View Deck"), 0.56, COL_CHIPS, TEXT_ALIGN_RIGHT, 2);
-    drawBoxText(174, 134, 72, 30, tr("Naipe / Valor", "Suit / Rank"), 0.48, COL_DIM, TEXT_ALIGN_LEFT, 2);
+    drawBoxText(510, 112, 116, 20, "[X] View Deck", 0.56, COL_CHIPS, TEXT_ALIGN_RIGHT, 2);
+    drawBoxText(174, 134, 72, 30, "Suit / Rank", 0.48, COL_DIM, TEXT_ALIGN_LEFT, 2);
     const col0X = 250;
     const colW = 28;
     for (let c = 0; c < RANKS_DESC.length; c++) {
@@ -8660,7 +8999,17 @@ function drawQuickDeckPeek(run) {
             const rId = RANKS_DESC[c];
             const cx = col0X + c * colW;
             const cnt = stats.base.suitRankCounts[suit][rId] || 0;
-            drawBoxText(cx, ry, colW - 1, 20, cnt > 0 ? String(cnt) : ".", 0.52, cnt > 0 ? sCol : COL_DIM, TEXT_ALIGN_CENTER, 1);
+            drawBoxText(
+                cx,
+                ry,
+                colW - 1,
+                20,
+                cnt > 0 ? String(cnt) : ".",
+                0.52,
+                cnt > 0 ? sCol : COL_DIM,
+                TEXT_ALIGN_CENTER,
+                1
+            );
         }
     }
 }
@@ -8670,11 +9019,21 @@ function drawTableScreen(run) {
     drawLeftHud(run);
     const da = ui.discardAnim;
     const busyAnim = !!(ui.scoringAnim || da);
-    drawTopTrays(run, !busyAnim);
+    drawTopTrays(run, busyAnim ? -1 : ui.focusZone);
     const anim = ui.scoringAnim;
     drawPanel(168, 110, 464, 152, COL_FELT_TRAY, ui.focusZone === 3 && !busyAnim ? COL_GOLD : COL_DIM);
     if (anim) {
-        drawBoxText(176, 113, 448, 24, locName(anim.handType, anim.handType) + "  (" + tr("Nv.", "Lv.") + anim.level + ")", 0.84, COL_GOLD, TEXT_ALIGN_CENTER, 6);
+        drawBoxText(
+            176,
+            113,
+            448,
+            24,
+            locName(anim.handType, anim.handType) + "  (Lv." + anim.level + ")",
+            0.84,
+            COL_GOLD,
+            TEXT_ALIGN_CENTER,
+            6
+        );
         const pCards = anim.playedCards;
         const spacing = pCards.length <= 5 ? 64 : 52;
         const startX = Math.round(400 - (pCards.length * spacing - (spacing - 50)) / 2);
@@ -8683,24 +9042,34 @@ function drawTableScreen(run) {
         }
         if (anim.popLabel) {
             drawRoundedBox(310, 220, 180, 28, COL_HUD_WELL, anim.popColor, true);
-            drawBoxText(310, 220, 180, 28, anim.popLabel, 0.80, anim.popColor, TEXT_ALIGN_CENTER, 6);
+            drawBoxText(310, 220, 180, 28, anim.popLabel, 0.8, anim.popColor, TEXT_ALIGN_CENTER, 6);
         }
     } else if (da) {
-        drawBoxText(176, 170, 448, 28, tr("DESCARTANDO...", "DISCARDING..."), 0.86, COL_MULT, TEXT_ALIGN_CENTER, 6);
+        drawBoxText(176, 170, 448, 28, "DISCARDING...", 0.86, COL_MULT, TEXT_ALIGN_CENTER, 6);
     } else if (ui.focusZone === 3) {
         drawQuickDeckPeek(run);
     } else if (ui.focusZone === 1 && run.jokers[ui.jokerCursor]) {
         const j = run.jokers[ui.jokerCursor];
         if (j.flipped) {
-            drawFittedText(180, 116, tr("Curinga Virado", "Face Down Joker"), 0.88, COL_GRAY, TEXT_ALIGN_LEFT, 244, 0.56);
-            drawFittedText(618, 118, tr("Venda: $", "Sell: $") + run.getJokerSellValue(j), 0.64, COL_GOLD, TEXT_ALIGN_RIGHT, 188, 0.46);
-            drawWrappedTextFit(180, 144, 438, 84, tr("Virado para baixo neste Blind de Chefe. Você pode reordenar com L2 ou vender com L1.", "Flipped face down by the Boss Blind. You can reorder with L2 or sell with L1."), 0.68, 0.48, COL_GRAY, TEXT_ALIGN_LEFT);
+            drawFittedText(180, 116, "Face Down Joker", 0.88, COL_GRAY, TEXT_ALIGN_LEFT, 244, 0.56);
+            drawFittedText(618, 118, "Sell: $" + run.getJokerSellValue(j), 0.64, COL_GOLD, TEXT_ALIGN_RIGHT, 188, 0.46);
+            drawWrappedTextFit(
+                180,
+                144,
+                438,
+                84,
+                "Flipped face down by the Boss Blind. You can reorder with L2 or sell with L1.",
+                0.68,
+                0.48,
+                COL_GRAY,
+                TEXT_ALIGN_LEFT
+            );
         } else {
             const rCol = RARITY_COLORS[(j.rarity || 1) - 1] || COL_CHIPS;
             drawFittedText(180, 116, locName(j.id, j.name), 0.88, COL_GOLD, TEXT_ALIGN_LEFT, 244, 0.56);
             const dynHint = getJokerDynamicHint(j, run);
             const modText = formatJokerModifiers(j);
-            const badge = locRarityName(j.rarity) + "  |  " + tr("Venda: $", "Sell: $") + run.getJokerSellValue(j);
+            const badge = locRarityName(j.rarity) + "  |  Sell: $" + run.getJokerSellValue(j);
             drawFittedText(618, 118, badge, 0.64, rCol, TEXT_ALIGN_RIGHT, 188, 0.46);
             let desc = locDesc(j.id, run, [j.name]).join(" ");
             if (dynHint) desc += "  [" + dynHint + "]";
@@ -8708,14 +9077,52 @@ function drawTableScreen(run) {
             drawWrappedTextFit(180, 144, 438, 84, desc, 0.68, 0.46, COL_WHITE, TEXT_ALIGN_LEFT);
         }
         if (ui.reorderMode) {
-            drawBoxText(176, 232, 448, 24, tr("MODO REORDENAR: Esquerda / Direita move o Curinga", "REORDER MODE: Left / Right moves Joker"), 0.66, COL_CHIPS, TEXT_ALIGN_CENTER, 6);
+            drawBoxText(
+                176,
+                232,
+                448,
+                24,
+                "REORDER MODE: Left / Right moves Joker",
+                0.66,
+                COL_CHIPS,
+                TEXT_ALIGN_CENTER,
+                6
+            );
         } else {
-            drawBoxText(176, 232, 448, 24, tr("[L1] Vender  |  [L2] Mover  |  [Circulo] Mão  |  [R2] Baralho", "[L1] Sell  |  [L2] Move  |  [Circle] Hand  |  [R2] View Deck"), 0.54, COL_GRAY, TEXT_ALIGN_CENTER, 6);
+            drawBoxText(
+                176,
+                232,
+                448,
+                24,
+                "[L1] Sell  |  [L2] Move  |  [Circle] Hand  |  [R2] View Deck",
+                0.54,
+                COL_GRAY,
+                TEXT_ALIGN_CENTER,
+                6
+            );
         }
     } else if (ui.focusZone === 2 && run.consumables[ui.consCursor]) {
         const c = run.consumables[ui.consCursor];
-        drawFittedText(180, 116, locName(c.id, c.name) + (c.negative ? tr(" (Negativo)", " (Negative)") : ""), 0.88, COL_PURPLE, TEXT_ALIGN_LEFT, 260, 0.56);
-        drawFittedText(618, 118, tr("Venda: $", "Sell: $") + run.getConsumableSellValue(c), 0.66, COL_GOLD, TEXT_ALIGN_RIGHT, 170, 0.48);
+        drawFittedText(
+            180,
+            116,
+            locName(c.id, c.name) + (c.negative ? " (Negative)" : ""),
+            0.88,
+            COL_PURPLE,
+            TEXT_ALIGN_LEFT,
+            260,
+            0.56
+        );
+        drawFittedText(
+            618,
+            118,
+            "Sell: $" + run.getConsumableSellValue(c),
+            0.66,
+            COL_GOLD,
+            TEXT_ALIGN_RIGHT,
+            170,
+            0.48
+        );
         const desc = locDesc(c.id, run, [c.name]).join(" ");
         drawWrappedTextFit(180, 144, 438, 84, desc, 0.68, 0.48, COL_WHITE, TEXT_ALIGN_LEFT);
         const canNow = canUseConsumable(run, c.id, selectedHandIndices(run));
@@ -8724,8 +9131,8 @@ function drawTableScreen(run) {
             232,
             448,
             24,
-            canNow.ok ? tr("[X] / [R1] Usar  |  [L1] Vender", "[X] / [R1] Use  |  [L1] Sell") : (canNow.reason || tr("Selecione cartas na mão primeiro", "Select target cards in hand first")),
-            0.60,
+            canNow.ok ? "[X] / [R1] Use  |  [L1] Sell" : canNow.reason || "Select target cards in hand first",
+            0.6,
             canNow.ok ? COL_GREEN : COL_GRAY,
             TEXT_ALIGN_CENTER,
             6
@@ -8733,7 +9140,17 @@ function drawTableScreen(run) {
     } else {
         if (run.activeBlind && run.activeBlind.proto.isBoss && !run.activeBlind.disabled) {
             const bp = run.activeBlind.proto;
-            drawWrappedTextFit(400, 118, 444, 34, locName(bp.id, bp.name) + ": " + locDesc(bp.id, run, [""]).join(" "), 0.62, 0.46, COL_MULT, TEXT_ALIGN_CENTER);
+            drawWrappedTextFit(
+                400,
+                118,
+                444,
+                34,
+                locName(bp.id, bp.name) + ": " + locDesc(bp.id, run, [""]).join(" "),
+                0.62,
+                0.46,
+                COL_MULT,
+                TEXT_ALIGN_CENTER
+            );
         }
         const card = run.hand[ui.handCursor];
         if (card) {
@@ -8741,25 +9158,65 @@ function drawTableScreen(run) {
             const effText = formatCardEffects(card, false);
             const extras = [];
             if (effText) extras.push(effText);
-            if (card.permaBonus) extras.push("+" + card.permaBonus + tr(" Fichas extras", " Bonus Chips"));
-            if (card.forcedSelection) extras.push(tr("Seleção forçada (Cerulean Bell)", "Forced Selection"));
+            if (card.permaBonus) extras.push("+" + card.permaBonus + " Bonus Chips");
+            if (card.forcedSelection) extras.push("Forced Selection");
             if (extras.length > 0) {
                 drawWrappedTextFit(400, 184, 440, 42, extras.join("  |  "), 0.62, 0.44, COL_CHIPS, TEXT_ALIGN_CENTER);
             }
         }
         if (ui.reorderMode) {
-            drawBoxText(176, 232, 448, 24, tr("MODO REORDENAR: Esquerda / Direita move a Carta", "REORDER MODE: Left / Right moves Card"), 0.66, COL_CHIPS, TEXT_ALIGN_CENTER, 6);
+            drawBoxText(
+                176,
+                232,
+                448,
+                24,
+                "REORDER MODE: Left / Right moves Card",
+                0.66,
+                COL_CHIPS,
+                TEXT_ALIGN_CENTER,
+                6
+            );
         } else {
-            drawBoxText(176, 232, 448, 24, tr("[L1] Valor  |  [R1] Naipe  |  [Select] Info  |  [R2] Baralho", "[L1] Rank  |  [R1] Suit  |  [Select] Run Info  |  [R2] View Deck"), 0.54, COL_GRAY, TEXT_ALIGN_CENTER, 6);
+            drawBoxText(
+                176,
+                232,
+                448,
+                24,
+                "[L1] Rank  |  [R1] Suit  |  [Select] Run Info  |  [R2] View Deck",
+                0.54,
+                COL_GRAY,
+                TEXT_ALIGN_CENTER,
+                6
+            );
         }
     }
     const selCnt = da ? 0 : selectedHandIndices(run).length;
     const effHandLim = run.effectiveHandSize ? run.effectiveHandSize() : run.handSize;
     const hTrayActive = !busyAnim && ui.focusZone === 0;
     drawPanel(168, 268, 380, 138, COL_FELT_TRAY, hTrayActive ? COL_GOLD : COL_DIM);
-    drawBoxText(174, 271, 118, 18, tr("Mão ", "Hand ") + run.hand.length + "/" + effHandLim, 0.60, COL_WHITE, TEXT_ALIGN_LEFT, 2);
-    drawBoxText(294, 271, 128, 18, tr("Sel: ", "Selected: ") + selCnt + "/5", 0.60, selCnt > 0 ? COL_GOLD : COL_GRAY, TEXT_ALIGN_CENTER, 2);
-    drawBoxText(424, 271, 118, 18, tr("Ord: ", "Sort: ") + (run.handSort === "rank" ? tr("Valor", "Rank") : tr("Naipe", "Suit")), 0.58, COL_GRAY, TEXT_ALIGN_RIGHT, 2);
+    drawBoxText(174, 271, 118, 18, "Hand " + run.hand.length + "/" + effHandLim, 0.6, COL_WHITE, TEXT_ALIGN_LEFT, 2);
+    drawBoxText(
+        294,
+        271,
+        128,
+        18,
+        "Selected: " + selCnt + "/5",
+        0.6,
+        selCnt > 0 ? COL_GOLD : COL_GRAY,
+        TEXT_ALIGN_CENTER,
+        2
+    );
+    drawBoxText(
+        424,
+        271,
+        118,
+        18,
+        "Sort: " + (run.handSort === "rank" ? "Rank" : "Suit"),
+        0.58,
+        COL_GRAY,
+        TEXT_ALIGN_RIGHT,
+        2
+    );
     const cardW = 50;
     const cardH = 68;
     const cy = 320;
@@ -8768,7 +9225,7 @@ function drawTableScreen(run) {
         const outDur = Math.max(4, Math.round(14 / spd));
         const pLen = da.prevHand.length;
         const pSpan = pLen <= 1 ? 0 : Math.min(52, Math.floor((360 - cardW) / (pLen - 1)));
-        const pTotalW = pLen > 0 ? ((pLen - 1) * pSpan + cardW) : 0;
+        const pTotalW = pLen > 0 ? (pLen - 1) * pSpan + cardW : 0;
         const pStartX = Math.round(358 - pTotalW / 2);
         let selOrder = 0;
         for (let i = 0; i < pLen; i++) {
@@ -8791,7 +9248,7 @@ function drawTableScreen(run) {
     } else {
         const hLen = run.hand.length;
         const hSpan = hLen <= 1 ? 0 : Math.min(52, Math.floor((360 - cardW) / (hLen - 1)));
-        const totalHandW = hLen > 0 ? ((hLen - 1) * hSpan + cardW) : 0;
+        const totalHandW = hLen > 0 ? (hLen - 1) * hSpan + cardW : 0;
         const handStartX = Math.round(358 - totalHandW / 2);
         let inFrac = 1;
         if (da && da.phase === "in") {
@@ -8801,7 +9258,7 @@ function drawTableScreen(run) {
         }
         for (let i = 0; i < hLen; i++) {
             const card = run.hand[i];
-            const targetAnimY = (!da && card.selected) ? -16 : ((hTrayActive && ui.handCursor === i) ? -6 : 0);
+            const targetAnimY = !da && card.selected ? -16 : hTrayActive && ui.handCursor === i ? -6 : 0;
             card.animY = (card.animY || 0) + (targetAnimY - (card.animY || 0)) * 0.35;
             let cx = handStartX + i * hSpan;
             let drawY = cy;
@@ -8832,41 +9289,41 @@ function drawTableScreen(run) {
         376,
         74,
         22,
-        deckActive ? tr("[X] Ver", "[X] View") : tr("[R2] Ver", "[R2] Deck"),
+        deckActive ? "[X] View" : "[R2] Deck",
         0.52,
         deckActive ? COL_GOLD : COL_GRAY,
         TEXT_ALIGN_CENTER,
         2
     );
     if (busyAnim) {
-        drawBottomControlsBar([{ btn: "cross", label: tr("Pular Animação", "Skip Animation") }]);
+        drawBottomControlsBar([{ btn: "cross", label: "Skip Animation" }]);
     } else if (ui.focusZone === 0) {
         drawBottomControlsBar([
-            { btn: "cross", label: tr("Sel", "Select") },
-            { btn: "circle", label: tr("Limpar", "Desel") },
-            { btn: "square", label: tr("Jogar", "Play") },
-            { btn: "triangle", label: tr("Descartar", "Discard") },
-            { btn: "l1", label: tr("Valor", "Rank") },
-            { btn: "r1", label: tr("Naipe", "Suit") },
-            { btn: "select", label: tr("Info", "Info") },
-            { btn: "r2", label: tr("Baralho", "Deck") },
+            { btn: "cross", label: "Select" },
+            { btn: "circle", label: "Desel" },
+            { btn: "square", label: "Play" },
+            { btn: "triangle", label: "Discard" },
+            { btn: "l1", label: "Rank" },
+            { btn: "r1", label: "Suit" },
+            { btn: "select", label: "Info" },
+            { btn: "r2", label: "Deck" },
         ]);
     } else if (ui.focusZone === 3) {
         drawBottomControlsBar([
-            { btn: "cross", label: tr("Ver Baralho", "View Deck") },
-            { btn: "circle", label: tr("Mão", "Hand") },
-            { btn: "select", label: tr("Info Run", "Run Info") },
-            { btn: "r2", label: tr("Baralho", "Deck") },
+            { btn: "cross", label: "View Deck" },
+            { btn: "circle", label: "Hand" },
+            { btn: "select", label: "Run Info" },
+            { btn: "r2", label: "Deck" },
         ]);
     } else {
         drawBottomControlsBar([
-            ui.focusZone === 2 ? { btn: "cross", label: tr("Usar", "Use") } : null,
-            { btn: "l1", label: tr("Vender", "Sell") },
-            ui.focusZone === 2 ? { btn: "r1", label: tr("Usar", "Use") } : null,
-            ui.focusZone === 1 ? { btn: "l2", label: tr("Mover", "Move") } : null,
-            { btn: "circle", label: tr("Mão", "Hand") },
-            { btn: "select", label: tr("Info", "Info") },
-            { btn: "r2", label: tr("Baralho", "Deck") },
+            ui.focusZone === 2 ? { btn: "cross", label: "Use" } : null,
+            { btn: "l1", label: "Sell" },
+            ui.focusZone === 2 ? { btn: "r1", label: "Use" } : null,
+            ui.focusZone === 1 ? { btn: "l2", label: "Move" } : null,
+            { btn: "circle", label: "Hand" },
+            { btn: "select", label: "Info" },
+            { btn: "r2", label: "Deck" },
         ]);
     }
 }
@@ -8920,7 +9377,7 @@ function handleTableInput(pad, run, nav) {
                 if (run.jokers.length === 0) ui.focusZone = 0;
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Curinga Eterno!", "Eternal Joker!"), COL_MULT);
+                showBanner(res.error || "Eternal Joker!", COL_MULT);
             }
         } else if (ui.focusZone === 2 && run.consumables[ui.consCursor]) {
             const res = run.sellConsumable(ui.consCursor);
@@ -8946,7 +9403,7 @@ function handleTableInput(pad, run, nav) {
                 if (run.consumables.length === 0) ui.focusZone = 0;
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Não é possível usar aqui", "Cannot use"), COL_MULT);
+                showBanner(res.error || "Cannot use", COL_MULT);
             }
         }
         return;
@@ -9052,7 +9509,7 @@ function handleTableInput(pad, run, nav) {
             const c = run.hand[ui.handCursor];
             if (c.forcedSelection) {
                 playSfx("cancel");
-                showBanner(tr("Carta forçada pelo Boss!", "Forced by Boss!"), COL_MULT);
+                showBanner("Forced by Boss!", COL_MULT);
             } else if (c.selected) {
                 c.selected = false;
                 playSfx("card1");
@@ -9061,7 +9518,7 @@ function handleTableInput(pad, run, nav) {
                 playSfx("card1");
             } else {
                 playSfx("cancel");
-                showBanner(tr("Máximo 5 cartas!", "Max 5 cards!"), COL_MULT);
+                showBanner("Max 5 cards!", COL_MULT);
             }
         } else if (ui.focusZone === 2 && run.consumables[ui.consCursor]) {
             const res = run.useConsumable(ui.consCursor, selectedHandIndices(run));
@@ -9071,7 +9528,7 @@ function handleTableInput(pad, run, nav) {
                 if (run.consumables.length === 0) ui.focusZone = 0;
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Não é possível usar aqui", "Cannot use"), COL_MULT);
+                showBanner(res.error || "Cannot use", COL_MULT);
             }
         }
     } else if (pad.justPressed(Pads.CIRCLE)) {
@@ -9098,7 +9555,7 @@ function handleTableInput(pad, run, nav) {
             startScoringAnimation(res, prevChips);
         } else {
             playSfx("cancel");
-            showBanner(res.error || tr("Selecione 1-5 cartas!", "Select 1-5 cards!"), COL_MULT);
+            showBanner(res.error || "Select 1-5 cards!", COL_MULT);
         }
     } else if (pad.justPressed(Pads.TRIANGLE)) {
         const prevHand = run.hand.map((c, idx) => ({ uid: c.uid, card: c, idx, selected: !!c.selected }));
@@ -9124,49 +9581,66 @@ function handleTableInput(pad, run, nav) {
             clampCursors(run);
         } else {
             playSfx("cancel");
-            showBanner(res.error || tr("Não foi possível descartar!", "Cannot discard!"), COL_MULT);
+            showBanner(res.error || "Cannot discard!", COL_MULT);
         }
     }
 }
 function drawRoundEvalScreen(run) {
     drawSwirlBackground(3);
     drawLeftHud(run);
-    drawTopTrays(run, false);
+    drawTopTrays(run, -1);
     drawPanel(168, 110, 464, 296, COL_DARK_PANEL, COL_GOLD);
     const eb = run.evalBreakdown;
-    const title = eb && eb.blindProto
-        ? locName(eb.blindProto.id, eb.blindProto.name) + tr(" DERROTADO!", " DEFEATED!")
-        : tr("RODADA VENCIDA!", "ROUND COMPLETE!");
-    drawFittedText(400, 118, title, 0.92, COL_GOLD, TEXT_ALIGN_CENTER, 436, 0.60);
+    const title =
+        eb && eb.blindProto ? locName(eb.blindProto.id, eb.blindProto.name) + " DEFEATED!" : "ROUND COMPLETE!";
+    drawFittedText(400, 118, title, 0.92, COL_GOLD, TEXT_ALIGN_CENTER, 436, 0.6);
     if (eb) {
         const rows = [
-            { label: tr("Recompensa do Blind", "Blind Reward"), val: "+$" + eb.blindDollars, col: COL_GOLD },
-            { label: tr("Mãos restantes (", "Remaining Hands (") + eb.handsLeft + ")", val: "+$" + eb.handsBonus, col: COL_CHIPS },
+            { label: "Blind Reward", val: "+$" + eb.blindDollars, col: COL_GOLD },
+            { label: "Remaining Hands (" + eb.handsLeft + ")", val: "+$" + eb.handsBonus, col: COL_CHIPS },
         ];
         if (eb.discardsBonus > 0) {
-            rows.push({ label: tr("Descartes restantes (", "Remaining Discards (") + eb.discardsLeft + ")", val: "+$" + eb.discardsBonus, col: COL_MULT });
+            rows.push({
+                label: "Remaining Discards (" + eb.discardsLeft + ")",
+                val: "+$" + eb.discardsBonus,
+                col: COL_MULT,
+            });
         }
         if (eb.jokerDollars !== 0) {
-            rows.push({ label: tr("Curingas (Aluguel / Renda)", "Jokers (Rental / Income)"), val: (eb.jokerDollars >= 0 ? "+$" : "-$") + Math.abs(eb.jokerDollars), col: eb.jokerDollars >= 0 ? COL_GREEN : COL_MULT });
+            rows.push({
+                label: "Jokers (Rental / Income)",
+                val: (eb.jokerDollars >= 0 ? "+$" : "-$") + Math.abs(eb.jokerDollars),
+                col: eb.jokerDollars >= 0 ? COL_GREEN : COL_MULT,
+            });
         }
         if (eb.investmentDollars > 0) {
-            rows.push({ label: tr("Marca de Investimento", "Investment Tag"), val: "+$" + eb.investmentDollars, col: COL_PURPLE });
+            rows.push({ label: "Investment Tag", val: "+$" + eb.investmentDollars, col: COL_PURPLE });
         }
-        rows.push({ label: tr("Juros ($5 por $5)", "Interest"), val: "+$" + eb.interestDollars, col: COL_GOLD });
+        rows.push({ label: "Interest", val: "+$" + eb.interestDollars, col: COL_GOLD });
         for (let i = 0; i < rows.length; i++) {
             const ry = 152 + i * 32;
             drawRoundedBox(186, ry, 428, 26, COL_INNER_PANEL, COL_DIM, true);
-            drawBoxText(186, ry, 342, 26, rows[i].label, 0.70, COL_WHITE, TEXT_ALIGN_LEFT, 12);
+            drawBoxText(186, ry, 342, 26, rows[i].label, 0.7, COL_WHITE, TEXT_ALIGN_LEFT, 12);
             drawBoxText(520, ry, 94, 26, rows[i].val, 0.76, rows[i].col, TEXT_ALIGN_RIGHT, 12);
         }
         drawRoundedBox(220, 354, 360, 38, COL_GREEN, COL_GOLD, true);
-        drawBoxText(220, 354, 360, 38, tr("SACAR: +$", "CASH OUT: +$") + eb.totalCashout + "  [X]", 0.88, COL_WHITE, TEXT_ALIGN_CENTER, 12);
+        drawBoxText(
+            220,
+            354,
+            360,
+            38,
+            "CASH OUT: +$" + eb.totalCashout + "  [X]",
+            0.88,
+            COL_WHITE,
+            TEXT_ALIGN_CENTER,
+            12
+        );
     }
     drawBottomControlsBar([
-        { btn: "cross", label: tr("Ir para a Loja", "Cash Out") },
-        { btn: "square", label: tr("Sacar", "Cash Out") },
-        { btn: "select", label: tr("Info Run", "Run Info") },
-        { btn: "r2", label: tr("Baralho", "Deck") },
+        { btn: "cross", label: "Cash Out" },
+        { btn: "square", label: "Cash Out" },
+        { btn: "select", label: "Run Info" },
+        { btn: "r2", label: "Deck" },
     ]);
 }
 function handleRoundEvalInput(pad, run) {
@@ -9204,18 +9678,26 @@ function getShopFocusedDescription(run) {
             const effText = formatCardEffects(entry.item, true);
             return {
                 name: formatCardTitle(entry.item, true),
-                badge: tr("Carta  |  $", "Playing Card  |  $") + run.getShopItemCost(entry),
-                desc: effText ? effText : tr("Adiciona esta carta ao seu baralho.", "Adds this playing card to your full deck."),
+                badge: "Playing Card  |  $" + run.getShopItemCost(entry),
+                desc: effText ? effText : "Adds this playing card to your full deck.",
             };
         }
-        const dyn = entry.shopType === "Joker" ? getJokerDynamicHint(entry.item, run) : "";
-        const modText = entry.shopType === "Joker" ? formatJokerModifiers(entry.item) : "";
-        let desc = locDesc(entry.item.id, run, [entry.item.name]).join(" ");
-        if (dyn) desc += "  [" + dyn + "]";
-        if (modText) desc += "  (" + modText + ")";
+        if (entry.shopType === "Joker") {
+            const dyn = getJokerDynamicHint(entry.item, run);
+            const modText = formatJokerModifiers(entry.item);
+            let desc = locDesc(entry.item.id, run, [entry.item.name]).join(" ");
+            if (dyn) desc += "  [" + dyn + "]";
+            if (modText) desc += "  (" + modText + ")";
+            return {
+                name: locName(entry.item.id, entry.item.name),
+                badge: locRarityName(entry.item.rarity) + "  |  $" + run.getShopItemCost(entry),
+                desc,
+            };
+        }
+        const desc = locDesc(entry.item.id, run, [entry.item.name]).join(" ");
         return {
             name: locName(entry.item.id, entry.item.name),
-            badge: (entry.shopType === "Joker" ? locRarityName(entry.item.rarity) : entry.item.set) + "  |  $" + run.getShopItemCost(entry),
+            badge: entry.item.set + "  |  $" + run.getShopItemCost(entry),
             desc,
         };
     }
@@ -9224,7 +9706,7 @@ function getShopFocusedDescription(run) {
         if (v) {
             return {
                 name: locName(v.id, v.name),
-                badge: tr("Cupom  |  $", "Voucher  |  $") + run.getVoucherCost(v.id),
+                badge: "Voucher  |  $" + run.getVoucherCost(v.id),
                 desc: locDesc(v.id, run, [v.name]).join(" "),
             };
         }
@@ -9234,7 +9716,7 @@ function getShopFocusedDescription(run) {
         const cost = run.getPackCost(pk);
         return {
             name: locName(pk.id, pk.name),
-            badge: (cost === 0 ? tr("GRÁTIS", "FREE") : "$" + cost) + (pk.used ? tr(" (Aberto)", " (Opened)") : ""),
+            badge: (cost === 0 ? "FREE" : "$" + cost) + (pk.used ? " (Opened)" : ""),
             desc: locDesc(pk.id, run, [pk.name]).join(" "),
         };
     }
@@ -9242,9 +9724,9 @@ function getShopFocusedDescription(run) {
         const j = run.jokers[ui.jokerCursor];
         if (j.flipped) {
             return {
-                name: tr("Curinga Virado", "Face Down Joker"),
-                badge: tr("Venda: $", "Sell: $") + run.getJokerSellValue(j),
-                desc: tr("Virado pelo Blind de Chefe.", "Flipped face down by Boss Blind."),
+                name: "Face Down Joker",
+                badge: "Sell: $" + run.getJokerSellValue(j),
+                desc: "Flipped face down by Boss Blind.",
             };
         }
         const dyn = getJokerDynamicHint(j, run);
@@ -9254,37 +9736,32 @@ function getShopFocusedDescription(run) {
         if (modText) desc += "  (" + modText + ")";
         return {
             name: locName(j.id, j.name),
-            badge: tr("Venda: $", "Sell: $") + run.getJokerSellValue(j),
+            badge: "Sell: $" + run.getJokerSellValue(j),
             desc,
         };
     }
     if (ui.shopFocus === 4 && run.consumables[ui.consCursor]) {
         const c = run.consumables[ui.consCursor];
         return {
-            name: locName(c.id, c.name) + (c.negative ? tr(" (Negativo)", " (Negative)") : ""),
-            badge: tr("Venda: $", "Sell: $") + run.getConsumableSellValue(c),
+            name: locName(c.id, c.name) + (c.negative ? " (Negative)" : ""),
+            badge: "Sell: $" + run.getConsumableSellValue(c),
             desc: locDesc(c.id, run, [c.name]).join(" "),
         };
     }
-    return { name: tr("Loja", "Shop"), badge: "", desc: tr("Compre cartas, cupons ou pacotes de reforço.", "Buy Jokers, Vouchers, or Booster Packs.") };
+    return { name: "Shop", badge: "", desc: "Buy Jokers, Vouchers, or Booster Packs." };
 }
 function drawShopScreen(run) {
     drawSwirlBackground(0);
     drawLeftHud(run);
-    const savedZone = ui.focusZone;
-    ui.focusZone = ui.shopFocus === 3 ? 1 : (ui.shopFocus === 4 ? 2 : -1);
-    drawTopTrays(run, true);
-    ui.focusZone = savedZone;
+    drawTopTrays(run, ui.shopFocus === 3 ? 1 : ui.shopFocus === 4 ? 2 : -1);
     const shop = run.shop;
     drawPanel(168, 110, 464, 296, COL_DARK_PANEL, COL_GOLD);
-    drawBoxText(176, 114, 102, 24, tr("LOJA", "SHOP"), 0.90, COL_GOLD, TEXT_ALIGN_LEFT, 4);
-    const rrLabel = run.rerollCost === 0
-        ? tr("[Quad] Rerolar GRÁTIS", "[Sq] Reroll FREE")
-        : tr("[Quad] Rerolar $", "[Sq] Reroll $") + run.rerollCost;
+    drawBoxText(176, 114, 102, 24, "SHOP", 0.9, COL_GOLD, TEXT_ALIGN_LEFT, 4);
+    const rrLabel = run.rerollCost === 0 ? "[Sq] Reroll FREE" : "[Sq] Reroll $" + run.rerollCost;
     drawRoundedBox(282, 114, 174, 24, COL_GREEN, run.canRerollShop() ? COL_WHITE : COL_DIM, true);
     drawBoxText(282, 114, 174, 24, rrLabel, 0.64, COL_WHITE, TEXT_ALIGN_CENTER, 6);
     drawRoundedBox(462, 114, 158, 24, COL_MULT, COL_WHITE, true);
-    drawBoxText(462, 114, 158, 24, tr("[Tri] Avançar", "[Tri] Next Round"), 0.64, COL_WHITE, TEXT_ALIGN_CENTER, 6);
+    drawBoxText(462, 114, 158, 24, "[Tri] Next Round", 0.64, COL_WHITE, TEXT_ALIGN_CENTER, 6);
     drawRoundedBox(176, 142, 448, 94, COL_INNER_PANEL, ui.shopFocus === 0 ? COL_GOLD : COL_DIM, true);
     if (shop) {
         const sCount = shop.jokers.length;
@@ -9303,8 +9780,8 @@ function drawShopScreen(run) {
                 if (entry.shopType !== targetType) continue;
                 const sx = 194 + i * 96;
                 const sy = 148;
-                if (targetType === "Joker") drawJokerSprite(entry.item, sx, sy, 44, 60, { deckKey: run.deckKey });
-                else if (targetType === "Consumable") drawConsumableSprite(entry.item, sx + 1, sy, 42, 58);
+                if (entry.shopType === "Joker") drawJokerSprite(entry.item, sx, sy, 44, 60, { deckKey: run.deckKey });
+                else if (entry.shopType === "Consumable") drawConsumableSprite(entry.item, sx + 1, sy, 42, 58);
                 else drawPlayingCardSprite(entry.item, run, sx, sy, 44, 58, false, true);
             }
         }
@@ -9314,32 +9791,81 @@ function drawShopScreen(run) {
             const sy = 148;
             const price = run.getShopItemCost(entry);
             drawRoundedBox(sx + 1, sy + 62, 42, 17, COL_HUD_WELL, COL_GOLD, true);
-            drawBoxText(sx + 1, sy + 62, 42, 17, price === 0 ? tr("GRÁTIS", "FREE") : "$" + price, 0.58, COL_GOLD, TEXT_ALIGN_CENTER, 2);
+            drawBoxText(
+                sx + 1,
+                sy + 62,
+                42,
+                17,
+                price === 0 ? "FREE" : "$" + price,
+                0.58,
+                COL_GOLD,
+                TEXT_ALIGN_CENTER,
+                2
+            );
         }
         if (sCount === 0) {
-            drawBoxText(176, 142, 448, 94, tr("Sem cartas na prateleira", "Shop shelf empty"), 0.70, COL_DIM, TEXT_ALIGN_CENTER, 10);
+            drawBoxText(176, 142, 448, 94, "Shop shelf empty", 0.7, COL_DIM, TEXT_ALIGN_CENTER, 10);
         }
     }
-    drawRoundedBox(176, 240, 134, 96, COL_INNER_PANEL, ui.shopFocus === 1 ? COL_GOLD : COL_DIM, true);
-    drawBoxText(176, 242, 134, 16, tr("Cupom", "Voucher"), 0.60, ui.shopFocus === 1 ? COL_GOLD : COL_GRAY, TEXT_ALIGN_CENTER, 4);
-    if (shop && shop.vouchers.length > 0) {
-        const vo = shop.vouchers[0];
-        const vDef = VOUCHER_BY_ID[vo.id];
-        if (vDef) {
-            drawVoucherSprite(vDef, 224, 260, 38, 50);
+    const vCount = shop ? shop.vouchers.length : 0;
+    drawRoundedBox(176, 240, 158, 96, COL_INNER_PANEL, ui.shopFocus === 1 ? COL_GOLD : COL_DIM, true);
+    drawBoxText(
+        176,
+        242,
+        158,
+        16,
+        vCount > 1 ? "Vouchers" : "Voucher",
+        0.6,
+        ui.shopFocus === 1 ? COL_GOLD : COL_GRAY,
+        TEXT_ALIGN_CENTER,
+        4
+    );
+    if (shop && vCount > 0) {
+        const vW = vCount <= 1 ? 38 : vCount === 2 ? 36 : 32;
+        const vH = 50;
+        const vSpacing = vCount <= 1 ? 0 : vCount === 2 ? 56 : Math.max(22, Math.floor((144 - vW) / (vCount - 1)));
+        const totalVW = (vCount - 1) * vSpacing + vW;
+        const vStartX = Math.round(255 - totalVW / 2);
+        for (let i = 0; i < vCount; i++) {
+            const vx = vStartX + i * vSpacing;
+            if (ui.shopFocus === 1 && ui.shopVoucherCursor === i) {
+                drawRoundedBox(vx - 4, 257, vW + 8, 74, COL_HUD_BOX, COL_GOLD, true);
+            }
+        }
+        for (let i = 0; i < vCount; i++) {
+            const vo = shop.vouchers[i];
+            const vDef = VOUCHER_BY_ID[vo.id];
+            if (!vDef) continue;
+            const vx = vStartX + i * vSpacing;
+            drawVoucherSprite(vDef, vx, 260, vW, vH);
             const vc = run.getVoucherCost(vDef.id);
-            drawRoundedBox(219, 312, 48, 17, COL_HUD_WELL, COL_GOLD, true);
-            drawBoxText(219, 312, 48, 17, "$" + vc, 0.58, COL_GOLD, TEXT_ALIGN_CENTER, 2);
+            drawRoundedBox(vx - 3, 312, vW + 6, 17, COL_HUD_WELL, COL_GOLD, true);
+            drawBoxText(vx - 3, 312, vW + 6, 17, vc === 0 ? "FREE" : "$" + vc, 0.58, COL_GOLD, TEXT_ALIGN_CENTER, 2);
         }
     } else {
-        drawBoxText(176, 268, 134, 52, tr("Esgotado", "Sold Out"), 0.64, COL_DIM, TEXT_ALIGN_CENTER, 4);
+        drawBoxText(176, 268, 158, 52, "Sold Out", 0.64, COL_DIM, TEXT_ALIGN_CENTER, 4);
     }
-    drawRoundedBox(316, 240, 308, 96, COL_INNER_PANEL, ui.shopFocus === 2 ? COL_GOLD : COL_DIM, true);
-    drawBoxText(316, 242, 308, 16, tr("Pacotes de Reforço", "Booster Packs"), 0.60, ui.shopFocus === 2 ? COL_GOLD : COL_GRAY, TEXT_ALIGN_CENTER, 4);
+    drawRoundedBox(340, 240, 284, 96, COL_INNER_PANEL, ui.shopFocus === 2 ? COL_GOLD : COL_DIM, true);
+    drawBoxText(
+        340,
+        242,
+        284,
+        16,
+        "Booster Packs",
+        0.6,
+        ui.shopFocus === 2 ? COL_GOLD : COL_GRAY,
+        TEXT_ALIGN_CENTER,
+        4
+    );
     if (shop) {
-        for (let i = 0; i < shop.packs.length; i++) {
+        const pCount = shop.packs.length;
+        const pW = 40;
+        const pSpacing = pCount <= 1 ? 0 : Math.min(100, Math.floor((240 - pW) / (pCount - 1)));
+        const totalPW = pCount > 0 ? (pCount - 1) * pSpacing + pW : 0;
+        const pStartX = Math.round(482 - totalPW / 2);
+        for (let i = 0; i < pCount; i++) {
             const pk = shop.packs[i];
-            const px = 374 + i * 116;
+            const px = pStartX + i * pSpacing;
             const py = 260;
             const focused = ui.shopFocus === 2 && ui.shopPackCursor === i;
             if (focused) drawRoundedBox(px - 5, py - 3, 50, 74, COL_HUD_BOX, COL_GOLD, true);
@@ -9347,29 +9873,43 @@ function drawShopScreen(run) {
                 drawBoosterSprite(pk, px, py, 40, 50);
                 const pc = run.getPackCost(pk);
                 drawRoundedBox(px - 2, py + 52, 44, 17, COL_HUD_WELL, COL_GOLD, true);
-                drawBoxText(px - 2, py + 52, 44, 17, pc === 0 ? tr("GRÁTIS", "FREE") : "$" + pc, 0.58, COL_GOLD, TEXT_ALIGN_CENTER, 2);
+                drawBoxText(
+                    px - 2,
+                    py + 52,
+                    44,
+                    17,
+                    pc === 0 ? "FREE" : "$" + pc,
+                    0.58,
+                    COL_GOLD,
+                    TEXT_ALIGN_CENTER,
+                    2
+                );
             } else {
                 drawRoundedBox(px, py, 40, 50, COL_HUD_WELL, COL_SLOT_DASH, true);
-                drawBoxText(px, py, 40, 50, tr("Vazio", "Empty"), 0.52, COL_DIM, TEXT_ALIGN_CENTER, 2);
+                drawBoxText(px, py, 40, 50, "Empty", 0.52, COL_DIM, TEXT_ALIGN_CENTER, 2);
             }
         }
     }
     const info = getShopFocusedDescription(run);
     drawRoundedBox(176, 340, 448, 60, COL_HUD_WELL, COL_DIM, true);
-    drawFittedText(184, 342, info.name, 0.70, COL_GOLD, TEXT_ALIGN_LEFT, 270, 0.50);
+    drawFittedText(184, 342, info.name, 0.7, COL_GOLD, TEXT_ALIGN_LEFT, 270, 0.5);
     drawFittedText(616, 343, info.badge, 0.62, COL_CHIPS, TEXT_ALIGN_RIGHT, 154, 0.46);
     drawWrappedTextFit(184, 365, 432, 30, info.desc, 0.62, 0.46, COL_WHITE, TEXT_ALIGN_LEFT);
-    const focusedEntry = (ui.shopFocus === 0 && shop) ? shop.jokers[ui.shopCardCursor] : null;
-    const canBuyUse = focusedEntry && focusedEntry.shopType === "Consumable" && consumableHasAnyUse(run, focusedEntry.item.id);
+    const focusedEntry = ui.shopFocus === 0 && shop ? shop.jokers[ui.shopCardCursor] : null;
+    const canBuyUse =
+        focusedEntry && focusedEntry.shopType === "Consumable" && consumableHasAnyUse(run, focusedEntry.item.id);
     const selling = ui.shopFocus === 3 || ui.shopFocus === 4;
     drawBottomControlsBar([
-        { btn: "cross", label: ui.shopFocus === 2 ? tr("Abrir", "Open") : (ui.shopFocus === 1 ? tr("Resgatar", "Redeem") : (ui.shopFocus === 4 ? tr("Usar", "Use") : tr("Comprar", "Buy"))) },
-        canBuyUse ? { btn: "l1", label: tr("Comprar/Usar", "Buy & Use") } : (selling ? { btn: "l1", label: tr("Vender", "Sell") } : null),
-        { btn: "square", label: tr("Rerolar", "Reroll") },
-        { btn: "triangle", label: tr("Próximo", "Next") },
-        selling ? { btn: "circle", label: tr("Loja", "Shop") } : null,
-        { btn: "select", label: tr("Info", "Info") },
-        { btn: "r2", label: tr("Baralho", "Deck") },
+        {
+            btn: "cross",
+            label: ui.shopFocus === 2 ? "Open" : ui.shopFocus === 1 ? "Redeem" : ui.shopFocus === 4 ? "Use" : "Buy",
+        },
+        canBuyUse ? { btn: "l1", label: "Buy & Use" } : selling ? { btn: "l1", label: "Sell" } : null,
+        { btn: "square", label: "Reroll" },
+        { btn: "triangle", label: "Next" },
+        selling ? { btn: "circle", label: "Shop" } : null,
+        { btn: "select", label: "Info" },
+        { btn: "r2", label: "Deck" },
     ]);
 }
 function handleShopInput(pad, run, nav) {
@@ -9421,19 +9961,24 @@ function handleShopInput(pad, run, nav) {
         ui.reorderMode = false;
         if (ui.shopFocus === 3 || ui.shopFocus === 4) {
             if (shop && shop.jokers.length > 0) ui.shopFocus = 0;
-            else ui.shopFocus = (ui.shopFocus === 3 && shop && shop.vouchers.length > 0) ? 1 : 2;
+            else ui.shopFocus = ui.shopFocus === 3 && shop && shop.vouchers.length > 0 ? 1 : 2;
         } else if (ui.shopFocus === 0) {
-            ui.shopFocus = (ui.shopCardCursor === 0 && shop && shop.vouchers.length > 0) ? 1 : 2;
+            ui.shopFocus = ui.shopCardCursor === 0 && shop && shop.vouchers.length > 0 ? 1 : 2;
         }
         playSfx("card1");
     } else if (nav.left(pad)) {
         if (ui.shopFocus === 0 && shop && shop.jokers.length > 0) {
             ui.shopCardCursor = (ui.shopCardCursor - 1 + shop.jokers.length) % shop.jokers.length;
+        } else if (ui.shopFocus === 1) {
+            if (shop && ui.shopVoucherCursor > 0) {
+                ui.shopVoucherCursor -= 1;
+            }
         } else if (ui.shopFocus === 2) {
             if (ui.shopPackCursor > 0) {
                 ui.shopPackCursor -= 1;
             } else {
                 ui.shopFocus = 1;
+                ui.shopVoucherCursor = shop && shop.vouchers.length > 0 ? shop.vouchers.length - 1 : 0;
             }
         } else if (ui.shopFocus === 3 && run.jokers.length > 0) {
             if (ui.reorderMode && ui.jokerCursor > 0) {
@@ -9459,13 +10004,18 @@ function handleShopInput(pad, run, nav) {
         if (ui.shopFocus === 0 && shop && shop.jokers.length > 0) {
             ui.shopCardCursor = (ui.shopCardCursor + 1) % shop.jokers.length;
         } else if (ui.shopFocus === 1) {
-            ui.shopFocus = 2;
-            ui.shopPackCursor = 0;
+            if (shop && ui.shopVoucherCursor < shop.vouchers.length - 1) {
+                ui.shopVoucherCursor += 1;
+            } else {
+                ui.shopFocus = 2;
+                ui.shopPackCursor = 0;
+            }
         } else if (ui.shopFocus === 2 && shop && shop.packs.length > 0) {
             if (ui.shopPackCursor < shop.packs.length - 1) {
                 ui.shopPackCursor += 1;
             } else {
                 ui.shopFocus = 1;
+                ui.shopVoucherCursor = 0;
             }
         } else if (ui.shopFocus === 3 && run.jokers.length > 0) {
             if (ui.reorderMode && ui.jokerCursor < run.jokers.length - 1) {
@@ -9495,17 +10045,17 @@ function handleShopInput(pad, run, nav) {
                 clampCursors(run);
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Sem espaço / dinheiro", "Cannot buy"), COL_MULT);
+                showBanner(res.error || "Cannot buy", COL_MULT);
             }
         } else if (ui.shopFocus === 1) {
             const res = run.redeemVoucher(ui.shopVoucherCursor);
             if (res.ok) {
                 playSfx("polychrome1");
                 clampCursors(run);
-                showBanner(tr("Cupom Resgatado!", "Voucher Redeemed!"), COL_GOLD);
+                showBanner("Voucher Redeemed!", COL_GOLD);
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Sem dinheiro", "Cannot redeem"), COL_MULT);
+                showBanner(res.error || "Cannot redeem", COL_MULT);
             }
         } else if (ui.shopFocus === 2) {
             const res = run.buyPack(ui.shopPackCursor);
@@ -9516,7 +10066,7 @@ function handleShopInput(pad, run, nav) {
                 clampCursors(run);
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Indisponível", "Cannot open pack"), COL_MULT);
+                showBanner(res.error || "Cannot open pack", COL_MULT);
             }
         } else if (ui.shopFocus === 4 && run.consumables[ui.consCursor]) {
             const res = run.useConsumable(ui.consCursor, []);
@@ -9525,7 +10075,7 @@ function handleShopInput(pad, run, nav) {
                 clampCursors(run);
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Requer mesa de cartas", "Requires cards in hand"), COL_MULT);
+                showBanner(res.error || "Requires cards in hand", COL_MULT);
             }
         }
     } else if (pad.justPressed(Pads.L1)) {
@@ -9536,7 +10086,7 @@ function handleShopInput(pad, run, nav) {
                 clampCursors(run);
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Não pode usar agora", "Cannot buy & use"), COL_MULT);
+                showBanner(res.error || "Cannot buy & use", COL_MULT);
             }
         } else if (ui.shopFocus === 3 && run.jokers[ui.jokerCursor]) {
             const res = run.sellJoker(ui.jokerCursor);
@@ -9546,7 +10096,7 @@ function handleShopInput(pad, run, nav) {
                 if (run.jokers.length === 0) ui.shopFocus = 0;
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Eterno!", "Eternal!"), COL_MULT);
+                showBanner(res.error || "Eternal!", COL_MULT);
             }
         } else if (ui.shopFocus === 4 && run.consumables[ui.consCursor]) {
             const res = run.sellConsumable(ui.consCursor);
@@ -9565,7 +10115,7 @@ function handleShopInput(pad, run, nav) {
             clampCursors(run);
         } else {
             playSfx("cancel");
-            showBanner(res.error || tr("Sem dinheiro para Rerolar!", "Not enough money!"), COL_MULT);
+            showBanner(res.error || "Not enough money!", COL_MULT);
         }
     } else if (pad.justPressed(Pads.CIRCLE)) {
         ui.reorderMode = false;
@@ -9587,13 +10137,13 @@ function handleShopInput(pad, run, nav) {
 function drawPackOpenScreen(run) {
     drawSwirlBackground(1);
     drawLeftHud(run);
-    drawTopTrays(run, false);
+    drawTopTrays(run, -1);
     const pk = run.pack;
     if (!pk) return;
     const hasHand = !!(pk.handDealt && run.hand.length > 0);
     drawPanel(168, 110, 464, 296, COL_DARK_PANEL, COL_PURPLE);
     drawFittedText(182, 115, locName(pk.id, pk.name), 0.86, COL_GOLD, TEXT_ALIGN_LEFT, 276, 0.56);
-    drawFittedText(618, 117, tr("Escolhas restantes: ", "Choose: ") + pk.choicesLeft, 0.70, COL_CHIPS, TEXT_ALIGN_RIGHT, 150, 0.50);
+    drawFittedText(618, 117, "Choose: " + pk.choicesLeft, 0.7, COL_CHIPS, TEXT_ALIGN_RIGHT, 150, 0.5);
     const count = pk.items.length;
     const spacing = Math.min(82, Math.floor(420 / Math.max(1, count)));
     const startX = Math.round(400 - (count * spacing - (spacing - 48)) / 2);
@@ -9612,35 +10162,67 @@ function drawPackOpenScreen(run) {
             if (entry.packType !== targetType) continue;
             const ix = startX + i * spacing;
             const iy = 142;
-            if (targetType === "Joker") drawJokerSprite(entry.item, ix, iy, 48, 66, { deckKey: run.deckKey });
-            else if (targetType === "Consumable") drawConsumableSprite(entry.item, ix, iy, 48, 64);
+            if (entry.packType === "Joker") drawJokerSprite(entry.item, ix, iy, 48, 66, { deckKey: run.deckKey });
+            else if (entry.packType === "Consumable") drawConsumableSprite(entry.item, ix, iy, 48, 64);
             else drawPlayingCardSprite(entry.item, run, ix, iy, 48, 64, false, true);
         }
     }
-    const sel = pk.items[ui.packCursor];
+    const sel = (pk.items[ui.packCursor]);
     const descY = hasHand ? 216 : 238;
     const descH = hasHand ? 70 : 122;
     drawRoundedBox(178, descY, 444, descH, COL_INNER_PANEL, COL_DIM, true);
     if (sel) {
-        const sName = sel.packType === "PlayingCard"
-            ? formatCardTitle(sel.item, true)
-            : locName(sel.item.id, sel.item.name);
-        let sDesc;
-        if (sel.packType === "PlayingCard") {
-            const effText = formatCardEffects(sel.item, true);
-            sDesc = effText ? effText : tr("Adicionar esta carta permanente ao seu baralho.", "Add this card permanently to your deck.");
-        } else {
-            const modText = sel.packType === "Joker" ? formatJokerModifiers(sel.item) : "";
-            sDesc = locDesc(sel.item.id, run, [sName]).join(" ") + (modText ? "  (" + modText + ")" : "");
+        let sName = "";
+        let sDesc = "";
+        switch (sel.packType) {
+            case "PlayingCard": {
+                sName = formatCardTitle(sel.item, true);
+                const effText = formatCardEffects(sel.item, true);
+                sDesc = effText ? effText : "Add this card permanently to your deck.";
+                break;
+            }
+            case "Joker": {
+                sName = locName(sel.item.id, sel.item.name);
+                const modText = formatJokerModifiers(sel.item);
+                sDesc = locDesc(sel.item.id, run, [sName]).join(" ") + (modText ? "  (" + modText + ")" : "");
+                break;
+            }
+            case "Consumable": {
+                sName = locName(sel.item.id, sel.item.name);
+                sDesc = locDesc(sel.item.id, run, [sName]).join(" ");
+                break;
+            }
+            default:
+                assertNever(sel);
         }
-        drawFittedText(400, descY + 5, sName, 0.76, COL_GOLD, TEXT_ALIGN_CENTER, 424, 0.50);
+        drawFittedText(400, descY + 5, sName, 0.76, COL_GOLD, TEXT_ALIGN_CENTER, 424, 0.5);
         drawWrappedTextFit(400, descY + 28, 420, descH - 34, sDesc, 0.64, 0.44, COL_WHITE, TEXT_ALIGN_CENTER);
     }
     if (hasHand) {
         const selCnt = selectedHandIndices(run).length;
         drawRoundedBox(178, 290, 444, 108, COL_FELT_TRAY, ui.packFocus === 1 ? COL_GOLD : COL_DIM, true);
-        drawBoxText(184, 292, 190, 16, tr("Mão ", "Hand ") + run.hand.length + "/" + run.handSize, 0.56, COL_WHITE, TEXT_ALIGN_LEFT, 2);
-        drawBoxText(426, 292, 190, 16, tr("Selecionadas: ", "Selected: ") + selCnt, 0.56, selCnt > 0 ? COL_GOLD : COL_GRAY, TEXT_ALIGN_RIGHT, 2);
+        drawBoxText(
+            184,
+            292,
+            190,
+            16,
+            "Hand " + run.hand.length + "/" + run.handSize,
+            0.56,
+            COL_WHITE,
+            TEXT_ALIGN_LEFT,
+            2
+        );
+        drawBoxText(
+            426,
+            292,
+            190,
+            16,
+            "Selected: " + selCnt,
+            0.56,
+            selCnt > 0 ? COL_GOLD : COL_GRAY,
+            TEXT_ALIGN_RIGHT,
+            2
+        );
         const hLen = run.hand.length;
         const cw = 46;
         const ch = 62;
@@ -9648,7 +10230,7 @@ function drawPackOpenScreen(run) {
         const hStartX = Math.round(400 - ((hLen - 1) * hSpan + cw) / 2);
         for (let i = 0; i < hLen; i++) {
             const c = run.hand[i];
-            const targetAnimY = c.selected ? -14 : ((ui.packFocus === 1 && ui.handCursor === i) ? -5 : 0);
+            const targetAnimY = c.selected ? -14 : ui.packFocus === 1 && ui.handCursor === i ? -5 : 0;
             c.animY = (c.animY || 0) + (targetAnimY - (c.animY || 0)) * 0.35;
             const cx = hStartX + i * hSpan;
             const cy = 326;
@@ -9659,12 +10241,12 @@ function drawPackOpenScreen(run) {
         }
     }
     drawBottomControlsBar([
-        hasHand ? { btn: "up", label: ui.packFocus === 0 ? tr("Alvos na Mão", "Target Hand") : tr("Pacote", "Pack") } : null,
-        { btn: "cross", label: ui.packFocus === 1 ? tr("Selecionar Alvo", "Select Target") : tr("Escolher", "Choose") },
-        hasHand && ui.packFocus === 1 ? { btn: "circle", label: tr("Limpar", "Deselect") } : null,
-        { btn: "triangle", label: tr("Pular", "Skip Pack") },
-        { btn: "select", label: tr("Info Run", "Run Info") },
-        { btn: "r2", label: tr("Baralho", "Deck") },
+        hasHand ? { btn: "up", label: ui.packFocus === 0 ? "Target Hand" : "Pack" } : null,
+        { btn: "cross", label: ui.packFocus === 1 ? "Select Target" : "Choose" },
+        hasHand && ui.packFocus === 1 ? { btn: "circle", label: "Deselect" } : null,
+        { btn: "triangle", label: "Skip Pack" },
+        { btn: "select", label: "Run Info" },
+        { btn: "r2", label: "Deck" },
     ]);
 }
 function handlePackOpenInput(pad, run, nav) {
@@ -9720,7 +10302,7 @@ function handlePackOpenInput(pad, run, nav) {
                 clampCursors(run);
             } else {
                 playSfx("cancel");
-                showBanner(res.error || tr("Selecione as cartas alvo abaixo!", "Select target cards below!"), COL_MULT);
+                showBanner(res.error || "Select target cards below!", COL_MULT);
                 if (hasHand && canPickPackItem(run, ui.packCursor)) {
                     ui.packFocus = 1;
                 }
@@ -9754,30 +10336,49 @@ function miniCardBgCol(card, bright) {
     return COL_CARD_WHITE;
 }
 function miniCardEnhCol(enh) {
-    if (enh === "m_bonus") return COL_CHIPS;
-    if (enh === "m_mult") return COL_MULT;
-    if (enh === "m_wild") return COL_GREEN;
-    if (enh === "m_glass") return COL_ENH_GLASS;
-    if (enh === "m_steel") return COL_ENH_STEEL;
-    if (enh === "m_stone") return COL_ENH_STONE;
-    if (enh === "m_gold") return COL_GOLD;
-    if (enh === "m_lucky") return COL_ORANGE;
-    return null;
+    if (!enh) return null;
+    switch (enh) {
+        case "m_bonus":
+            return COL_CHIPS;
+        case "m_mult":
+            return COL_MULT;
+        case "m_wild":
+            return COL_GREEN;
+        case "m_glass":
+            return COL_ENH_GLASS;
+        case "m_steel":
+            return COL_ENH_STEEL;
+        case "m_stone":
+            return COL_ENH_STONE;
+        case "m_gold":
+            return COL_GOLD;
+        case "m_lucky":
+            return COL_ORANGE;
+        default:
+            return assertNever(enh);
+    }
 }
 function miniCardBorderCol(card, bright) {
     if (!bright) return COL_DIM;
     if (card.edition === "foil") return COL_CHIPS;
     if (card.edition === "holo") return COL_MULT;
     if (card.edition === "polychrome") return COL_GOLD;
-    if (card.edition === "negative") return COL_PURPLE;
     return miniCardEnhCol(card.enhancement) || COL_GRAY;
 }
 function miniCardSealCol(seal) {
-    if (seal === "Gold") return COL_GOLD;
-    if (seal === "Red") return COL_MULT;
-    if (seal === "Blue") return COL_CHIPS;
-    if (seal === "Purple") return COL_PURPLE;
-    return null;
+    if (!seal) return null;
+    switch (seal) {
+        case "Gold":
+            return COL_GOLD;
+        case "Red":
+            return COL_MULT;
+        case "Blue":
+            return COL_CHIPS;
+        case "Purple":
+            return COL_PURPLE;
+        default:
+            return assertNever(seal);
+    }
 }
 function drawDeckViewModal(run) {
     drawRect(0, 0, 640, 448, COL_MODAL_SCRIM);
@@ -9791,10 +10392,7 @@ function drawDeckViewModal(run) {
         : locName(run.deckKey, run.deckDef ? run.deckDef.name : run.deckKey);
     const countSuffix = "  (" + stats.remainingCount + "/" + stats.totalCount + (stats.hasFaceDown ? "?" : "") + ")";
     drawBoxText(60, 15, 272, 32, deckTitle + countSuffix, 0.76, COL_GOLD, TEXT_ALIGN_LEFT, 2);
-    const tabLabels = [
-        tr("Restante(s)", "Remaining"),
-        tr("Baralho Completo", "Full Deck"),
-    ];
+    const tabLabels = ["Remaining", "Full Deck"];
     for (let t = 0; t < 2; t++) {
         const tx = t === 0 ? 338 : 472;
         const tw = t === 0 ? 128 : 138;
@@ -9808,22 +10406,22 @@ function drawDeckViewModal(run) {
         55,
         140,
         18,
-        stats.effectiveDiffers ? tr("Cartas base (Func.)", "Base Cards (Eff.)") : tr("Cartas base", "Base Cards"),
+        stats.effectiveDiffers ? "Base Cards (Eff.)" : "Base Cards",
         0.54,
         stats.effectiveDiffers ? COL_CHIPS : COL_GOLD,
         TEXT_ALIGN_CENTER,
         2
     );
-    const fmtStat = (bVal, eVal) => (stats.effectiveDiffers && bVal !== eVal) ? (bVal + "(" + eVal + ")") : String(bVal);
+    const fmtStat = (bVal, eVal) => (stats.effectiveDiffers && bVal !== eVal ? bVal + "(" + eVal + ")" : String(bVal));
     const catRows = [
-        { label: tr("Ases", "Aces"), val: fmtStat(stats.base.aces, stats.eff.aces), col: COL_WHITE },
-        { label: tr("Realeza", "Face Cards"), val: fmtStat(stats.base.faceCards, stats.eff.faceCards), col: COL_WHITE },
-        { label: tr("Numeradas", "Numbered"), val: fmtStat(stats.base.numberedCards, stats.eff.numberedCards), col: COL_WHITE },
+        { label: "Aces", val: fmtStat(stats.base.aces, stats.eff.aces), col: COL_WHITE },
+        { label: "Face Cards", val: fmtStat(stats.base.faceCards, stats.eff.faceCards), col: COL_WHITE },
+        { label: "Numbered", val: fmtStat(stats.base.numberedCards, stats.eff.numberedCards), col: COL_WHITE },
     ];
     for (let i = 0; i < catRows.length; i++) {
         const ry = 76 + i * 22;
         drawRoundedBox(32, ry, 138, 20, COL_HUD_WELL, COL_DIM, true);
-        drawBoxText(35, ry, 92, 20, catRows[i].label, 0.50, COL_GRAY, TEXT_ALIGN_LEFT, 2);
+        drawBoxText(35, ry, 92, 20, catRows[i].label, 0.5, COL_GRAY, TEXT_ALIGN_LEFT, 2);
         drawBoxText(124, ry, 44, 20, catRows[i].val, 0.54, catRows[i].col, TEXT_ALIGN_RIGHT, 2);
     }
     drawRect(34, 144, 134, 1, COL_DIM);
@@ -9833,19 +10431,29 @@ function drawDeckViewModal(run) {
         const sCol = suitPanelTextColor(suit);
         drawRoundedBox(32, ry, 138, 20, COL_HUD_WELL, COL_DIM, true);
         drawBoxText(35, ry, 86, 20, suitFullName(suit), 0.52, sCol, TEXT_ALIGN_LEFT, 2);
-        drawBoxText(120, ry, 48, 20, fmtStat(stats.base.suitCounts[suit], stats.eff.suitCounts[suit]), 0.56, sCol, TEXT_ALIGN_RIGHT, 2);
+        drawBoxText(
+            120,
+            ry,
+            48,
+            20,
+            fmtStat(stats.base.suitCounts[suit], stats.eff.suitCounts[suit]),
+            0.56,
+            sCol,
+            TEXT_ALIGN_RIGHT,
+            2
+        );
     }
     if (stats.base.stones > 0) {
         drawRoundedBox(32, 238, 138, 20, COL_HUD_WELL, COL_ENH_STONE, true);
-        drawBoxText(35, 238, 86, 20, tr("Pedras", "Stones"), 0.52, COL_WHITE, TEXT_ALIGN_LEFT, 2);
+        drawBoxText(35, 238, 86, 20, "Stones", 0.52, COL_WHITE, TEXT_ALIGN_LEFT, 2);
         drawBoxText(120, 238, 48, 20, String(stats.base.stones), 0.56, COL_WHITE, TEXT_ALIGN_RIGHT, 2);
     }
     drawRoundedBox(32, 294, 138, 98, COL_HUD_BOX, COL_DIM, true);
     const pileRows = [
-        { label: tr("Restantes", "Remaining"), val: run.deck.length, col: COL_CHIPS },
-        { label: tr("Na Mão", "In Hand"), val: run.hand.length, col: COL_WHITE },
-        { label: tr("Descarte", "Discard"), val: run.discardPile.length, col: COL_GRAY },
-        { label: tr("Destruídas", "Destroyed"), val: run.destroyedCards.length, col: COL_MULT },
+        { label: "Remaining", val: run.deck.length, col: COL_CHIPS },
+        { label: "In Hand", val: run.hand.length, col: COL_WHITE },
+        { label: "Discard", val: run.discardPile.length, col: COL_GRAY },
+        { label: "Destroyed", val: run.destroyedCards.length, col: COL_MULT },
     ];
     for (let p = 0; p < pileRows.length; p++) {
         const py = 298 + p * 23;
@@ -9853,13 +10461,13 @@ function drawDeckViewModal(run) {
         drawBoxText(126, py, 40, 20, String(pileRows[p].val), 0.56, pileRows[p].col, TEXT_ALIGN_RIGHT, 2);
     }
     drawRoundedBox(178, 52, 68, 346, COL_INNER_PANEL, COL_DIM, true);
-    drawBoxText(180, 53, 64, 15, tr("Postos", "Ranks"), 0.48, COL_GOLD, TEXT_ALIGN_CENTER, 1);
+    drawBoxText(180, 53, 64, 15, "Ranks", 0.48, COL_GOLD, TEXT_ALIGN_CENTER, 1);
     for (let i = 0; i < RANKS_DESC.length; i++) {
         const rId = RANKS_DESC[i];
         const ry = 69 + i * 25;
         const cnt = stats.base.rankCounts[rId] || 0;
-        const cntCol = cnt > 4 ? COL_GOLD : (cnt > 0 ? COL_WHITE : COL_DIM);
-        const rCol = (rId === 14) ? COL_GOLD : ((rId >= 11) ? COL_CHIPS : COL_GRAY);
+        const cntCol = cnt > 4 ? COL_GOLD : cnt > 0 ? COL_WHITE : COL_DIM;
+        const rCol = rId === 14 ? COL_GOLD : rId >= 11 ? COL_CHIPS : COL_GRAY;
         drawRoundedBox(182, ry, 60, 22, COL_HUD_WELL, cnt > 0 ? COL_DIM : COL_HUD_BOX, true);
         drawBoxText(185, ry, 26, 22, RANK_SHORT_BY_ID[rId], 0.54, rCol, TEXT_ALIGN_LEFT, 2);
         drawBoxText(210, ry, 29, 22, String(cnt), 0.58, cntCol, TEXT_ALIGN_RIGHT, 2);
@@ -9879,7 +10487,7 @@ function drawDeckViewModal(run) {
     pushCards(run.hand, false);
     pushCards(run.discardPile, false);
     for (let s = 0; s < SUITS.length; s++) {
-        bySuit[SUITS[s]].sort((a, b) => (b.card.rank - a.card.rank) || (a.inDeck === b.inDeck ? 0 : (a.inDeck ? -1 : 1)));
+        bySuit[SUITS[s]].sort((a, b) => b.card.rank - a.card.rank || (a.inDeck === b.inDeck ? 0 : a.inDeck ? -1 : 1));
     }
     const hasStones = stones.length > 0;
     const stripGap = hasStones ? 3 : 4;
@@ -9893,9 +10501,29 @@ function drawDeckViewModal(run) {
         const sColPanel = suitPanelTextColor(suit);
         const sColCard = suitDarkTextColor(suit);
         drawRoundedBox(255, sy, 352, stripH, COL_HUD_WELL, COL_DIM, true);
-        drawBoxText(256, sy + 6, 42, Math.floor((stripH - 12) / 2), suitShortName(suit), 0.54, sColPanel, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(
+            256,
+            sy + 6,
+            42,
+            Math.floor((stripH - 12) / 2),
+            suitShortName(suit),
+            0.54,
+            sColPanel,
+            TEXT_ALIGN_CENTER,
+            2
+        );
         const dispCount = remainingOnly ? stats.base.suitCounts[suit] : list.length;
-        drawBoxText(256, sy + Math.floor(stripH / 2), 42, Math.floor((stripH - 12) / 2), String(dispCount), 0.60, COL_WHITE, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(
+            256,
+            sy + Math.floor(stripH / 2),
+            42,
+            Math.floor((stripH - 12) / 2),
+            String(dispCount),
+            0.6,
+            COL_WHITE,
+            TEXT_ALIGN_CENTER,
+            2
+        );
         const n = list.length;
         if (n === 0) {
             drawBoxText(trayX, sy, trayW, stripH, "-", 0.62, COL_DIM, TEXT_ALIGN_CENTER, 4);
@@ -9908,9 +10536,9 @@ function drawDeckViewModal(run) {
         const step = perRow <= 1 ? 0 : Math.min(23, Math.floor((trayW - cw) / (perRow - 1)));
         for (let i = 0; i < n; i++) {
             const rowIdx = twoRows ? Math.floor(i / perRow) : 0;
-            const colIdx = twoRows ? (i % perRow) : i;
+            const colIdx = twoRows ? i % perRow : i;
             const cx = trayX + colIdx * step;
-            const cy = twoRows ? (sy + 4 + rowIdx * (ch + 2)) : Math.round(sy + (stripH - ch) / 2);
+            const cy = twoRows ? sy + 4 + rowIdx * (ch + 2) : Math.round(sy + (stripH - ch) / 2);
             const entry = list[i];
             const card = entry.card;
             const faceHidden = card.faceDown && remainingOnly;
@@ -9945,8 +10573,18 @@ function drawDeckViewModal(run) {
     if (hasStones) {
         const sy = 344;
         drawRoundedBox(255, sy, 352, 48, COL_HUD_WELL, COL_ENH_STONE, true);
-        drawBoxText(256, sy + 4, 42, 20, tr("Pedra", "Stone"), 0.50, COL_GRAY, TEXT_ALIGN_CENTER, 2);
-        drawBoxText(256, sy + 24, 42, 20, String(remainingOnly ? stats.base.stones : stones.length), 0.56, COL_WHITE, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(256, sy + 4, 42, 20, "Stone", 0.5, COL_GRAY, TEXT_ALIGN_CENTER, 2);
+        drawBoxText(
+            256,
+            sy + 24,
+            42,
+            20,
+            String(remainingOnly ? stats.base.stones : stones.length),
+            0.56,
+            COL_WHITE,
+            TEXT_ALIGN_CENTER,
+            2
+        );
         const sn = stones.length;
         const scw = 21;
         const sch = 32;
@@ -9963,7 +10601,7 @@ function drawDeckViewModal(run) {
             if (bright && card.edition) {
                 drawRect(cx + 1, cy + 1, scw - 2, 2, sBorder);
             }
-            drawBoxText(cx, cy, scw, sch, "S", 0.50, bright ? COL_WHITE : COL_CARD_PLAYED_FG, TEXT_ALIGN_CENTER, 1);
+            drawBoxText(cx, cy, scw, sch, "S", 0.5, bright ? COL_WHITE : COL_CARD_PLAYED_FG, TEXT_ALIGN_CENTER, 1);
             const sealCol = miniCardSealCol(card.seal);
             if (sealCol && bright) {
                 drawRect(cx + scw - 5, cy + sch - 5, 4, 4, sealCol);
@@ -9974,9 +10612,9 @@ function drawDeckViewModal(run) {
         }
     }
     drawBottomControlsBar([
-        { btn: "l1", label: remainingOnly ? tr("Baralho Completo", "Full Deck") : tr("Restante(s)", "Remaining") },
-        { btn: "circle", label: tr("Fechar", "Close") },
-        { btn: "r2", label: tr("Fechar", "Close") },
+        { btn: "l1", label: remainingOnly ? "Full Deck" : "Remaining" },
+        { btn: "circle", label: "Close" },
+        { btn: "r2", label: "Close" },
     ]);
 }
 function handleDeckViewInput(pad, nav) {
@@ -9988,11 +10626,7 @@ function handleDeckViewInput(pad, nav) {
     ) {
         ui.deckViewTab = ui.deckViewTab === 0 ? 1 : 0;
         playSfx("card1");
-    } else if (
-        pad.justPressed(Pads.CIRCLE) ||
-        pad.justPressed(Pads.R2) ||
-        pad.justPressed(Pads.CROSS)
-    ) {
+    } else if (pad.justPressed(Pads.CIRCLE) || pad.justPressed(Pads.R2) || pad.justPressed(Pads.CROSS)) {
         ui.screen = UI_IN_RUN;
         playSfx("button");
     } else if (pad.justPressed(Pads.SELECT)) {
@@ -10004,17 +10638,13 @@ function handleDeckViewInput(pad, nav) {
 function drawRunInfoModal(run) {
     drawRect(0, 0, 640, 448, COL_MODAL_SCRIM);
     drawPanel(20, 14, 600, 392, COL_DARK_PANEL, COL_GOLD);
-    const tabs = [
-        tr("Mãos", "Hands"),
-        tr("Blinds", "Blinds"),
-        tr("Cupons / Monte", "Vouchers / Deck"),
-    ];
-    drawFittedText(34, 20, tr("INFO DA RUN", "RUN INFO") + "  |  Seed: " + run.seed, 0.76, COL_GOLD, TEXT_ALIGN_LEFT, 248, 0.52);
+    const tabs = ["Hands", "Blinds", "Vouchers / Deck"];
+    drawFittedText(34, 20, "RUN INFO  |  Seed: " + run.seed, 0.76, COL_GOLD, TEXT_ALIGN_LEFT, 248, 0.52);
     for (let t = 0; t < tabs.length; t++) {
         const tx = 290 + t * 108;
         const active = ui.runInfoTab === t;
         drawRoundedBox(tx, 18, 104, 24, active ? COL_GOLD : COL_INNER_PANEL, active ? COL_WHITE : COL_DIM, true);
-        drawBoxText(tx, 18, 104, 24, tabs[t], 0.60, active ? COL_BLACK : COL_GRAY, TEXT_ALIGN_CENTER, 4);
+        drawBoxText(tx, 18, 104, 24, tabs[t], 0.6, active ? COL_BLACK : COL_GRAY, TEXT_ALIGN_CENTER, 4);
     }
     if (ui.runInfoTab === 0) {
         const visibleHands = [];
@@ -10029,10 +10659,30 @@ function drawRunInfoModal(run) {
             const hKey = visibleHands[i];
             const h = run.hands[hKey];
             if (i % 2 === 0) drawRect(32, y - 1, 576, rowH - 2, COL_INNER_PANEL);
-            drawBoxText(36, y, 58, rowH - 2, tr("Nv.", "Lv.") + h.level, scale, h.level > 1 ? COL_GOLD : COL_GRAY, TEXT_ALIGN_LEFT, 4);
+            drawBoxText(
+                36,
+                y,
+                58,
+                rowH - 2,
+                "Lv." + h.level,
+                scale,
+                h.level > 1 ? COL_GOLD : COL_GRAY,
+                TEXT_ALIGN_LEFT,
+                4
+            );
             drawBoxText(96, y, 198, rowH - 2, locName(hKey, hKey), scale, COL_WHITE, TEXT_ALIGN_LEFT, 4);
-            drawBoxText(298, y, 160, rowH - 2, formatNumber(h.chips) + " x " + h.mult, scale, COL_CHIPS, TEXT_ALIGN_CENTER, 4);
-            drawBoxText(464, y, 138, rowH - 2, tr("Jogada: ", "Played: ") + h.played + "x", scale, COL_GRAY, TEXT_ALIGN_RIGHT, 4);
+            drawBoxText(
+                298,
+                y,
+                160,
+                rowH - 2,
+                formatNumber(h.chips) + " x " + h.mult,
+                scale,
+                COL_CHIPS,
+                TEXT_ALIGN_CENTER,
+                4
+            );
+            drawBoxText(464, y, 138, rowH - 2, "Played: " + h.played + "x", scale, COL_GRAY, TEXT_ALIGN_RIGHT, 4);
             y += rowH;
         }
     } else if (ui.runInfoTab === 1) {
@@ -10044,10 +10694,17 @@ function drawRunInfoModal(run) {
             drawRoundedBox(36, y, 568, 94, COL_INNER_PANEL, run.blindOnDeck === st ? COL_GOLD : COL_DIM, true);
             drawBlindSprite(proto, 50, y + 20, 52);
             drawFittedText(118, y + 12, locName(proto.id, proto.name), 0.88, COL_GOLD, TEXT_ALIGN_LEFT, 230, 0.56);
-            drawFittedText(588, y + 14, formatNumber(run.blindRequirement(proto, run.blindAnte)) + tr(" Fichas  |  $", " Chips  |  $") + run.blindReward(proto), 0.70, COL_CHIPS, TEXT_ALIGN_RIGHT, 224, 0.48);
-            const desc = proto.isBoss
-                ? locDesc(proto.id, run, [proto.name]).join(" ")
-                : tr("Sem efeito especial.", "No special Boss effect.");
+            drawFittedText(
+                588,
+                y + 14,
+                formatNumber(run.blindRequirement(proto, run.blindAnte)) + " Chips  |  $" + run.blindReward(proto),
+                0.7,
+                COL_CHIPS,
+                TEXT_ALIGN_RIGHT,
+                224,
+                0.48
+            );
+            const desc = proto.isBoss ? locDesc(proto.id, run, [proto.name]).join(" ") : "No special Boss effect.";
             drawWrappedTextFit(118, y + 44, 466, 40, desc, 0.66, 0.48, COL_WHITE, TEXT_ALIGN_LEFT);
         }
     } else {
@@ -10058,7 +10715,7 @@ function drawRunInfoModal(run) {
             suitCounts[allCards[i].suit] = (suitCounts[allCards[i].suit] || 0) + 1;
         }
         drawRoundedBox(36, 56, 272, 180, COL_INNER_PANEL, COL_DIM, true);
-        drawFittedText(50, 62, tr("Baralho Completo", "Full Deck") + " (" + allCards.length + ")", 0.76, COL_GOLD, TEXT_ALIGN_LEFT, 244, 0.52);
+        drawFittedText(50, 62, "Full Deck (" + allCards.length + ")", 0.76, COL_GOLD, TEXT_ALIGN_LEFT, 244, 0.52);
         for (let i = 0; i < SUITS.length; i++) {
             const sk = SUITS[i];
             drawBoxText(50, 92 + i * 32, 168, 24, suitFullName(sk), 0.72, suitPanelTextColor(sk), TEXT_ALIGN_LEFT, 4);
@@ -10066,24 +10723,43 @@ function drawRunInfoModal(run) {
         }
         drawRoundedBox(322, 56, 282, 332, COL_INNER_PANEL, COL_DIM, true);
         const vKeys = Object.keys(run.usedVouchers || {});
-        drawFittedText(336, 62, tr("Cupons Resgatados", "Redeemed Vouchers") + " (" + vKeys.length + ")", 0.74, COL_GOLD, TEXT_ALIGN_LEFT, 254, 0.52);
+        drawFittedText(336, 62, "Redeemed Vouchers (" + vKeys.length + ")", 0.74, COL_GOLD, TEXT_ALIGN_LEFT, 254, 0.52);
         for (let i = 0; i < Math.min(10, vKeys.length); i++) {
-            drawFittedText(338, 94 + i * 26, "- " + locName(vKeys[i], vKeys[i]), 0.66, COL_WHITE, TEXT_ALIGN_LEFT, 252, 0.48);
+            drawFittedText(
+                338,
+                94 + i * 26,
+                "- " + locName(vKeys[i], vKeys[i]),
+                0.66,
+                COL_WHITE,
+                TEXT_ALIGN_LEFT,
+                252,
+                0.48
+            );
         }
         if (vKeys.length === 0) {
-            drawBoxText(322, 160, 282, 40, tr("Nenhum ainda", "None yet"), 0.70, COL_DIM, TEXT_ALIGN_CENTER, 8);
+            drawBoxText(322, 160, 282, 40, "None yet", 0.7, COL_DIM, TEXT_ALIGN_CENTER, 8);
         }
         drawRoundedBox(36, 246, 272, 142, COL_INNER_PANEL, COL_DIM, true);
-        drawBoxText(46, 254, 252, 24, tr("Restante(s): ", "Remaining: ") + run.deck.length + "/" + allCards.length, 0.72, COL_WHITE, TEXT_ALIGN_LEFT, 4);
-        drawBoxText(46, 282, 252, 24, tr("Descarte: ", "Discard Pile: ") + run.discardPile.length, 0.72, COL_GRAY, TEXT_ALIGN_LEFT, 4);
-        drawBoxText(46, 310, 252, 24, tr("Destruídas: ", "Destroyed: ") + run.destroyedCards.length, 0.72, COL_MULT, TEXT_ALIGN_LEFT, 4);
-        drawBoxText(46, 344, 252, 30, tr("[R2] Abrir Visão do Baralho", "[R2] Open View Deck"), 0.58, COL_GOLD, TEXT_ALIGN_LEFT, 4);
+        drawBoxText(
+            46,
+            254,
+            252,
+            24,
+            "Remaining: " + run.deck.length + "/" + allCards.length,
+            0.72,
+            COL_WHITE,
+            TEXT_ALIGN_LEFT,
+            4
+        );
+        drawBoxText(46, 282, 252, 24, "Discard Pile: " + run.discardPile.length, 0.72, COL_GRAY, TEXT_ALIGN_LEFT, 4);
+        drawBoxText(46, 310, 252, 24, "Destroyed: " + run.destroyedCards.length, 0.72, COL_MULT, TEXT_ALIGN_LEFT, 4);
+        drawBoxText(46, 344, 252, 30, "[R2] Open View Deck", 0.58, COL_GOLD, TEXT_ALIGN_LEFT, 4);
     }
     drawBottomControlsBar([
-        { btn: "l1", label: tr("Aba", "Tab") },
-        { btn: "r2", label: tr("Ver Baralho", "View Deck") },
-        { btn: "circle", label: tr("Fechar", "Close") },
-        { btn: "select", label: tr("Fechar", "Close") },
+        { btn: "l1", label: "Tab" },
+        { btn: "r2", label: "View Deck" },
+        { btn: "circle", label: "Close" },
+        { btn: "select", label: "Close" },
     ]);
 }
 function handleRunInfoInput(pad) {
@@ -10103,24 +10779,40 @@ function handleRunInfoInput(pad) {
 function drawEndScreen(run, isVictory) {
     drawSwirlBackground(isVictory ? 3 : 2);
     drawPanel(100, 62, 440, 298, COL_DARK_PANEL, isVictory ? COL_GOLD : COL_MULT);
-    const hdr = isVictory
-        ? tr("VITÓRIA! VOCÊ VENCEU A APOSTA 8!", "YOU WIN! ANTE 8 CLEARED!")
-        : tr("FIM DE JOGO", "GAME OVER");
-    drawFittedText(320, 78, hdr, 1.00, isVictory ? COL_GOLD : COL_MULT, TEXT_ALIGN_CENTER, 412, 0.64);
+    const hdr = isVictory ? "YOU WIN! ANTE 8 CLEARED!" : "GAME OVER";
+    drawFittedText(320, 78, hdr, 1.0, isVictory ? COL_GOLD : COL_MULT, TEXT_ALIGN_CENTER, 412, 0.64);
     drawDeckBackSprite(run.deckKey, 260, 114, 48, 64);
     drawStakeChipSprite(run.stakeLevel, 326, 124, 44);
-    drawFittedText(320, 186, locName(run.deckKey, run.deckKey) + "  |  Seed: " + run.seed, 0.76, COL_WHITE, TEXT_ALIGN_CENTER, 412, 0.54);
-    drawFittedText(320, 212, tr("Aposta: ", "Ante: ") + run.ante + tr("  |  Rodada: ", "  |  Round: ") + run.round, 0.78, COL_CHIPS, TEXT_ALIGN_CENTER, 412, 0.54);
-    drawFittedText(320, 238, tr("Dinheiro: $", "Money: $") + run.dollars, 0.82, COL_GOLD, TEXT_ALIGN_CENTER, 412, 0.54);
+    drawFittedText(
+        320,
+        186,
+        locName(run.deckKey, run.deckKey) + "  |  Seed: " + run.seed,
+        0.76,
+        COL_WHITE,
+        TEXT_ALIGN_CENTER,
+        412,
+        0.54
+    );
+    drawFittedText(
+        320,
+        212,
+        "Ante: " + run.ante + "  |  Round: " + run.round,
+        0.78,
+        COL_CHIPS,
+        TEXT_ALIGN_CENTER,
+        412,
+        0.54
+    );
+    drawFittedText(320, 238, "Money: $" + run.dollars, 0.82, COL_GOLD, TEXT_ALIGN_CENTER, 412, 0.54);
     if (isVictory) {
-        drawText(320, 276, tr("Aperte [X] para o MODO INFINITO", "Press [X] for ENDLESS MODE"), 0.80, COL_GREEN, TEXT_ALIGN_CENTER);
+        drawText(320, 276, "Press [X] for ENDLESS MODE", 0.8, COL_GREEN, TEXT_ALIGN_CENTER);
     } else {
-        drawText(320, 276, tr("Aperte [X] para Nova Tentativa", "Press [X] to Retry Deck & Stake"), 0.80, COL_GREEN, TEXT_ALIGN_CENTER);
+        drawText(320, 276, "Press [X] to Retry Deck & Stake", 0.8, COL_GREEN, TEXT_ALIGN_CENTER);
     }
-    drawText(320, 308, tr("Aperte [Triangulo] para o Menu Inicial", "Press [Triangle] for Main Menu"), 0.74, COL_GRAY, TEXT_ALIGN_CENTER);
+    drawText(320, 308, "Press [Triangle] for Main Menu", 0.74, COL_GRAY, TEXT_ALIGN_CENTER);
     drawBottomControlsBar([
-        { btn: "cross", label: isVictory ? tr("Modo Infinito", "Endless Mode") : tr("Jogar Novamente", "New Run") },
-        { btn: "triangle", label: tr("Menu Inicial", "Main Menu") },
+        { btn: "cross", label: isVictory ? "Endless Mode" : "New Run" },
+        { btn: "triangle", label: "Main Menu" },
     ]);
 }
 function handleEndScreenInput(pad, run, isVictory, startNewRunCb) {
@@ -10142,14 +10834,27 @@ function handleEndScreenInput(pad, run, isVictory, startNewRunCb) {
 }
 
 // ---- src/entry.js ----
-initLocalizationIndex();
+initLocalizationIndex({
+    pokerHands: DATA_POKER_HANDS,
+    decks: DATA_DECKS,
+    blinds: DATA_BLINDS,
+    enhancements: DATA_ENHANCEMENTS,
+    jokers: DATA_JOKERS,
+    tarots: DATA_TAROTS,
+    planets: DATA_PLANETS,
+    spectrals: DATA_SPECTRALS,
+    vouchers: DATA_VOUCHERS,
+    boosters: DATA_BOOSTERS,
+    tags: DATA_TAGS,
+    stakes: DATA_STAKES,
+    challenges: DATA_CHALLENGES,
+    challengeRules: DATA_CHALLENGE_RULES,
+});
 ui.saveData = loadSaveData();
 ui.saveStatus = getLastSaveStatus();
 ui.profileCur = ui.saveData.activeProfile || 0;
 ui.profile = ui.saveData.profiles[ui.profileCur] || ui.saveData.profiles[0];
 if (ui.saveData.settings) {
-    ui.lang = (ui.saveData.settings.lang === "PT" || ui.saveData.settings.lang === "PT-BR") ? "PT" : "EN";
-    ui.crtEnabled = !!ui.saveData.settings.crt;
     ui.gameSpeed = ui.saveData.settings.gameSpeed || 1;
     ui.musicEnabled = ui.saveData.settings.musicOn !== false;
     ui.sfxEnabled = ui.saveData.settings.sfxOn !== false;
@@ -10159,7 +10864,7 @@ if (ui.saveData.settings) {
 function startNewRunFromUi(challengeId) {
     const isChal = !!challengeId;
     const deckDef = DECK_DEFS[ui.selectedDeckIdx] || DECK_DEFS[0];
-    const seedStr = (!isChal && ui.seededMode) ? ui.seedChars.join("") : generateRandomSeed();
+    const seedStr = !isChal && ui.seededMode ? ui.seedChars.join("") : generateRandomSeed();
     ui.run = new BalatroRun({
         deckKey: deckDef.id,
         stakeLevel: ui.selectedStakeLevel,
@@ -10172,7 +10877,7 @@ function startNewRunFromUi(challengeId) {
             if (newlyUnlocked && newlyUnlocked.length > 0) {
                 for (let i = 0; i < newlyUnlocked.length; i++) {
                     const u = newlyUnlocked[i];
-                    showBanner(tr("Desbloqueado: ", "Unlocked: ") + locName(u.id, u.id), COL_GOLD, 180);
+                    showBanner("Unlocked: " + locName(u.id, u.id), COL_GOLD, 180);
                 }
                 ui.unlockToasts.push(...newlyUnlocked);
                 persistSaveData(ui.saveData);
@@ -10209,34 +10914,69 @@ function startNewRunFromUi(challengeId) {
 const nav = {
     left(p) {
         if (p.justPressed(Pads.LEFT)) return true;
-        if (p.lx < -65 && ui.stickCooldown <= 0) { ui.stickCooldown = 10; return true; }
+        if (p.lx < -65 && ui.stickCooldown <= 0) {
+            ui.stickCooldown = 10;
+            return true;
+        }
         return false;
     },
     right(p) {
         if (p.justPressed(Pads.RIGHT)) return true;
-        if (p.lx > 65 && ui.stickCooldown <= 0) { ui.stickCooldown = 10; return true; }
+        if (p.lx > 65 && ui.stickCooldown <= 0) {
+            ui.stickCooldown = 10;
+            return true;
+        }
         return false;
     },
     up(p) {
         if (p.justPressed(Pads.UP)) return true;
-        if (p.ly !== undefined && p.ly < -65 && ui.stickCooldown <= 0) { ui.stickCooldown = 10; return true; }
+        if (p.ly !== undefined && p.ly < -65 && ui.stickCooldown <= 0) {
+            ui.stickCooldown = 10;
+            return true;
+        }
         return false;
     },
     down(p) {
         if (p.justPressed(Pads.DOWN)) return true;
-        if (p.ly !== undefined && p.ly > 65 && ui.stickCooldown <= 0) { ui.stickCooldown = 10; return true; }
+        if (p.ly !== undefined && p.ly > 65 && ui.stickCooldown <= 0) {
+            ui.stickCooldown = 10;
+            return true;
+        }
         return false;
     },
 };
 function drawCurrentInRunScene(run) {
     if (!run) return;
-    if (run.state === "BLIND_SELECT") drawBlindSelectScreen(run);
-    else if (run.state === "PLAYING" || ui.scoringAnim || ui.discardAnim) drawTableScreen(run);
-    else if (run.state === "ROUND_EVAL") drawRoundEvalScreen(run);
-    else if (run.state === "SHOP") drawShopScreen(run);
-    else if (run.state === "PACK_OPEN") drawPackOpenScreen(run);
-    else if (run.state === "WON") drawEndScreen(run, true);
-    else if (run.state === "GAME_OVER") drawEndScreen(run, false);
+    if (ui.scoringAnim || ui.discardAnim) {
+        drawTableScreen(run);
+        return;
+    }
+    const state = (run.state);
+    switch (state) {
+        case "BLIND_SELECT":
+            drawBlindSelectScreen(run);
+            break;
+        case "PLAYING":
+            drawTableScreen(run);
+            break;
+        case "ROUND_EVAL":
+            drawRoundEvalScreen(run);
+            break;
+        case "SHOP":
+            drawShopScreen(run);
+            break;
+        case "PACK_OPEN":
+            drawPackOpenScreen(run);
+            break;
+        case "WON":
+            drawEndScreen(run, true);
+            break;
+        case "GAME_OVER":
+            drawEndScreen(run, false);
+            break;
+        default:
+            assertNever(state);
+    }
 }
 function stepFrame(pad) {
     if (ui.stickCooldown > 0) ui.stickCooldown--;
@@ -10263,20 +11003,33 @@ function stepFrame(pad) {
         } else if (ui.discardAnim) {
             handleTableInput(pad, run, nav);
             stepDiscardAnimation(run);
-        } else if (run.state === "BLIND_SELECT") {
-            handleBlindSelectInput(pad, run);
-        } else if (run.state === "PLAYING") {
-            handleTableInput(pad, run, nav);
-        } else if (run.state === "ROUND_EVAL") {
-            handleRoundEvalInput(pad, run);
-        } else if (run.state === "SHOP") {
-            handleShopInput(pad, run, nav);
-        } else if (run.state === "PACK_OPEN") {
-            handlePackOpenInput(pad, run, nav);
-        } else if (run.state === "WON") {
-            handleEndScreenInput(pad, run, true, startNewRunFromUi);
-        } else if (run.state === "GAME_OVER") {
-            handleEndScreenInput(pad, run, false, startNewRunFromUi);
+        } else {
+            const state = (run.state);
+            switch (state) {
+                case "BLIND_SELECT":
+                    handleBlindSelectInput(pad, run);
+                    break;
+                case "PLAYING":
+                    handleTableInput(pad, run, nav);
+                    break;
+                case "ROUND_EVAL":
+                    handleRoundEvalInput(pad, run);
+                    break;
+                case "SHOP":
+                    handleShopInput(pad, run, nav);
+                    break;
+                case "PACK_OPEN":
+                    handlePackOpenInput(pad, run, nav);
+                    break;
+                case "WON":
+                    handleEndScreenInput(pad, run, true, startNewRunFromUi);
+                    break;
+                case "GAME_OVER":
+                    handleEndScreenInput(pad, run, false, startNewRunFromUi);
+                    break;
+                default:
+                    assertNever(state);
+            }
         }
         drawCurrentInRunScene(run);
     } else if (ui.screen === UI_PAUSE) {
@@ -10293,16 +11046,15 @@ function stepFrame(pad) {
         drawDeckViewModal(ui.run);
     }
     drawActiveBanner();
-    drawCRTOverlay();
 }
 function runMainLoop() {
     const pad = Pads.get(0);
     playMusic("music1.wav");
     while (true) {
-        Screen.clear(COL_BLACK);
+        clearScreen(COL_BLACK);
         pad.update();
         stepFrame(pad);
-        Screen.flip();
+        flipScreen();
     }
 }
 if (typeof Pads !== "undefined" && typeof Screen !== "undefined" && !globalThis.__BALATRO_HEADLESS_TEST__) {

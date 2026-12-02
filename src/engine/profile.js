@@ -12,7 +12,44 @@ import {
 import { CHALLENGE_DEFS } from "./challenges.js";
 import { getPokerHandInfo } from "./handeval.js";
 
+/** @typedef {import("./contracts.js").Card} Card */
+/** @typedef {import("./contracts.js").BlindDef} BlindDef */
+/** @typedef {import("./contracts.js").HandType} HandType */
+/** @typedef {import("./contracts.js").ConsumableSet} ConsumableSet */
+/** @typedef {import("./contracts.js").SaveSettings} SaveSettings */
+/** @typedef {import("./contracts.js").ProfileStats} ProfileStats */
+/** @typedef {import("./contracts.js").ProfileSlot} ProfileSlot */
+/** @typedef {import("./contracts.js").SaveData} SaveData */
+/** @typedef {import("./contracts.js").ProgressMetrics} ProgressMetrics */
+/** @typedef {import("./contracts.js").BalatroRun} BalatroRun */
+
+/**
+ * @typedef {object} UnlockNotice
+ * @property {string} id
+ * @property {string} kind
+ */
+
+/**
+ * @typedef {object} RunEventPayload
+ * @property {string} [key]
+ * @property {number} [amount]
+ * @property {ConsumableSet | string} [set]
+ * @property {string} [kind]
+ * @property {readonly Card[]} [playedCards]
+ * @property {{ score?: number }} [result]
+ * @property {readonly Card[]} [discardedCards]
+ * @property {BlindDef} [blindProto]
+ * @property {number} [handsPlayedRound]
+ * @property {HandType | null} [lastHandPlayed]
+ * @property {number} [discardsUsedRound]
+ * @property {number} [ante]
+ * @property {string | null} [challengeId]
+ * @property {number} [stakeLevel]
+ * @property {string} [deckKey]
+ */
+
 export const SAVE_VERSION = 1;
+/** @type {readonly string[]} */
 export const SAVE_PATHS = [
     "mc0:/BALATRO/save.json",
     "mc0:BALATRO/save.json",
@@ -20,24 +57,48 @@ export const SAVE_PATHS = [
     "mc1:BALATRO/save.json",
 ];
 
+/** @type {readonly string[]} */
 export const LOCKED_DECK_KEYS = [
-    "b_blue", "b_yellow", "b_green", "b_black",
-    "b_magic", "b_nebula", "b_ghost", "b_abandoned",
-    "b_checkered", "b_zodiac", "b_painted", "b_anaglyph",
-    "b_plasma", "b_erratic",
+    "b_blue",
+    "b_yellow",
+    "b_green",
+    "b_black",
+    "b_magic",
+    "b_nebula",
+    "b_ghost",
+    "b_abandoned",
+    "b_checkered",
+    "b_zodiac",
+    "b_painted",
+    "b_anaglyph",
+    "b_plasma",
+    "b_erratic",
 ];
 
+/** @type {readonly string[]} */
 export const LOCKED_VOUCHER_KEYS = [
-    "v_overstock_plus", "v_liquidation", "v_glow_up", "v_reroll_glut",
-    "v_omen_globe", "v_observatory", "v_nacho_tong", "v_recyclomancy",
-    "v_tarot_tycoon", "v_planet_tycoon", "v_money_tree", "v_antimatter",
-    "v_illusion", "v_petroglyph", "v_retcon", "v_palette",
+    "v_overstock_plus",
+    "v_liquidation",
+    "v_glow_up",
+    "v_reroll_glut",
+    "v_omen_globe",
+    "v_observatory",
+    "v_nacho_tong",
+    "v_recyclomancy",
+    "v_tarot_tycoon",
+    "v_planet_tycoon",
+    "v_money_tree",
+    "v_antimatter",
+    "v_illusion",
+    "v_petroglyph",
+    "v_retcon",
+    "v_palette",
 ];
 
-export const LEGENDARY_JOKER_KEYS = [
-    "j_caino", "j_triboulet", "j_yorick", "j_chicot", "j_perkeo",
-];
+/** @type {readonly string[]} */
+export const LEGENDARY_JOKER_KEYS = ["j_caino", "j_triboulet", "j_yorick", "j_chicot", "j_perkeo"];
 
+/** @type {readonly string[]} */
 export const LOCKED_JOKER_KEYS = (
     "j_ticket,j_mr_bones,j_acrobat,j_sock_and_buskin,j_swashbuckler," +
     "j_troubadour,j_certificate,j_smeared,j_throwback,j_hanging_chad," +
@@ -50,18 +111,23 @@ export const LOCKED_JOKER_KEYS = (
     "j_caino,j_triboulet,j_yorick,j_chicot,j_perkeo"
 ).split(",");
 
+/** @type {Record<string, boolean>} */
 const LOCKED_DECK_SET = Object.create(null);
 for (let i = 0; i < LOCKED_DECK_KEYS.length; i++) LOCKED_DECK_SET[LOCKED_DECK_KEYS[i]] = true;
 
+/** @type {Record<string, boolean>} */
 const LOCKED_VOUCHER_SET = Object.create(null);
 for (let i = 0; i < LOCKED_VOUCHER_KEYS.length; i++) LOCKED_VOUCHER_SET[LOCKED_VOUCHER_KEYS[i]] = true;
 
+/** @type {Record<string, boolean>} */
 const LOCKED_JOKER_SET = Object.create(null);
 for (let i = 0; i < LOCKED_JOKER_KEYS.length; i++) LOCKED_JOKER_SET[LOCKED_JOKER_KEYS[i]] = true;
 
+/** @type {Record<string, boolean>} */
 const LEGENDARY_JOKER_SET = Object.create(null);
 for (let i = 0; i < LEGENDARY_JOKER_KEYS.length; i++) LEGENDARY_JOKER_SET[LEGENDARY_JOKER_KEYS[i]] = true;
 
+/** @type {Record<string, readonly string[]>} */
 export const DECK_UNLOCK_DESC_EN = {
     b_blue: ["Discover at least", "20 items from", "your collection"],
     b_yellow: ["Discover at least", "50 items from", "your collection"],
@@ -79,23 +145,9 @@ export const DECK_UNLOCK_DESC_EN = {
     b_erratic: ["Win a run with any deck", "on at least", "Orange Stake difficulty"],
 };
 
-export const DECK_UNLOCK_DESC_PT = {
-    b_blue: ["Descubra pelo menos", "20 itens de", "sua colecao"],
-    b_yellow: ["Descubra pelo menos", "50 itens de", "sua colecao"],
-    b_green: ["Descubra pelo menos", "75 itens de", "sua colecao"],
-    b_black: ["Descubra pelo menos", "100 itens de", "sua colecao"],
-    b_magic: ["Venca com", "Baralho Vermelho", "em qualquer aposta"],
-    b_nebula: ["Venca com", "Baralho Azul", "em qualquer aposta"],
-    b_ghost: ["Venca com", "Baralho Amarelo", "em qualquer aposta"],
-    b_abandoned: ["Venca com", "Baralho Verde", "em qualquer aposta"],
-    b_checkered: ["Venca com", "Baralho Preto", "em qualquer aposta"],
-    b_zodiac: ["Venca com qualquer baralho", "pelo menos na", "Aposta Vermelha"],
-    b_painted: ["Venca com qualquer baralho", "pelo menos na", "Aposta Verde"],
-    b_anaglyph: ["Venca com qualquer baralho", "pelo menos na", "Aposta Preta"],
-    b_plasma: ["Venca com qualquer baralho", "pelo menos na", "Aposta Azul"],
-    b_erratic: ["Venca com qualquer baralho", "pelo menos na", "Aposta Laranja"],
-};
-
+/**
+ * @returns {ProfileStats}
+ */
 function defaultStats() {
     return {
         losses: 0,
@@ -121,6 +173,10 @@ function defaultStats() {
     };
 }
 
+/**
+ * @param {string} [name]
+ * @returns {ProfileSlot}
+ */
 export function createEmptyProfile(name) {
     return {
         name: name || "P1",
@@ -134,104 +190,148 @@ export function createEmptyProfile(name) {
     };
 }
 
+/**
+ * @param {unknown} raw
+ * @param {string} fallbackName
+ * @returns {ProfileSlot}
+ */
 export function normalizeProfile(raw, fallbackName) {
-    const p = createEmptyProfile(raw && raw.name ? String(raw.name) : fallbackName);
-    if (!raw || typeof raw !== "object") return p;
-    p.allUnlocked = !!raw.allUnlocked;
+    const rawObj = raw && typeof raw === "object" ? /** @type {Record<string, unknown>} */ (raw) : null;
+    const p = createEmptyProfile(rawObj && rawObj.name ? String(rawObj.name) : fallbackName);
+    if (!rawObj) return p;
+    p.allUnlocked = !!rawObj.allUnlocked;
+    /**
+     * @param {unknown} src
+     * @param {Record<string, number>} dst
+     * @returns {void}
+     */
     const copyNumMap = (src, dst) => {
         if (!src || typeof src !== "object") return;
-        const keys = Object.keys(src);
+        const srcObj = /** @type {Record<string, unknown>} */ (src);
+        const keys = Object.keys(srcObj);
         for (let i = 0; i < keys.length; i++) {
             const k = keys[i];
-            if (typeof src[k] === "number" && src[k] > 0) dst[k] = Math.min(8, Math.floor(src[k]));
+            const val = srcObj[k];
+            if (typeof val === "number" && val > 0) dst[k] = Math.min(8, Math.floor(val));
         }
     };
+    /**
+     * @param {unknown} src
+     * @param {Record<string, boolean>} dst
+     * @returns {void}
+     */
     const copyBoolMap = (src, dst) => {
         if (!src || typeof src !== "object") return;
-        const keys = Object.keys(src);
+        const srcObj = /** @type {Record<string, unknown>} */ (src);
+        const keys = Object.keys(srcObj);
         for (let i = 0; i < keys.length; i++) {
-            if (src[keys[i]]) dst[keys[i]] = true;
+            if (srcObj[keys[i]]) dst[keys[i]] = true;
         }
     };
-    copyBoolMap(raw.unlocked, p.unlocked);
-    copyBoolMap(raw.discovered, p.discovered);
-    copyNumMap(raw.deckWins, p.deckWins);
-    copyNumMap(raw.jokerWins, p.jokerWins);
-    copyBoolMap(raw.challengesCompleted, p.challengesCompleted);
-    if (raw.stats && typeof raw.stats === "object") {
+    copyBoolMap(rawObj.unlocked, p.unlocked);
+    copyBoolMap(rawObj.discovered, p.discovered);
+    copyNumMap(rawObj.deckWins, p.deckWins);
+    copyNumMap(rawObj.jokerWins, p.jokerWins);
+    copyBoolMap(rawObj.challengesCompleted, p.challengesCompleted);
+    if (rawObj.stats && typeof rawObj.stats === "object") {
+        const rawStats = /** @type {Record<string, unknown>} */ (rawObj.stats);
+        const dstStats = /** @type {Record<string, number>} */ (/** @type {unknown} */ (p.stats));
         const sk = Object.keys(p.stats);
         for (let i = 0; i < sk.length; i++) {
             const k = sk[i];
-            if (typeof raw.stats[k] === "number" && isFinite(raw.stats[k])) {
-                p.stats[k] = raw.stats[k];
+            const val = rawStats[k];
+            if (typeof val === "number" && isFinite(val)) {
+                dstStats[k] = val;
             }
         }
     }
     return p;
 }
 
+/**
+ * @returns {SaveData}
+ */
 export function createDefaultSaveData() {
     return {
         version: SAVE_VERSION,
         activeProfile: 0,
         settings: {
-            lang: "EN",
-            crt: true,
             gameSpeed: 1,
             musicOn: true,
             sfxOn: true,
             highContrast: false,
             showRunStickers: true,
         },
-        profiles: [
-            createEmptyProfile("P1"),
-            createEmptyProfile("P2"),
-            createEmptyProfile("P3"),
-        ],
+        profiles: [createEmptyProfile("P1"), createEmptyProfile("P2"), createEmptyProfile("P3")],
     };
 }
 
+/**
+ * @param {unknown} raw
+ * @returns {SaveData}
+ */
 export function normalizeSaveData(raw) {
     const d = createDefaultSaveData();
     if (!raw || typeof raw !== "object") return d;
-    if (typeof raw.activeProfile === "number") {
-        d.activeProfile = Math.max(0, Math.min(2, Math.floor(raw.activeProfile)));
+    const rawObj = /** @type {Record<string, unknown>} */ (raw);
+    if (typeof rawObj.activeProfile === "number") {
+        d.activeProfile = Math.max(0, Math.min(2, Math.floor(rawObj.activeProfile)));
     }
-    if (raw.settings && typeof raw.settings === "object") {
-        if (raw.settings.lang === "PT-BR" || raw.settings.lang === "EN") d.settings.lang = raw.settings.lang;
-        if (typeof raw.settings.crt === "boolean") d.settings.crt = raw.settings.crt;
-        if ([1, 2, 4].indexOf(raw.settings.gameSpeed) !== -1) d.settings.gameSpeed = raw.settings.gameSpeed;
-        if (typeof raw.settings.musicOn === "boolean") d.settings.musicOn = raw.settings.musicOn;
-        if (typeof raw.settings.sfxOn === "boolean") d.settings.sfxOn = raw.settings.sfxOn;
-        if (typeof raw.settings.highContrast === "boolean") d.settings.highContrast = raw.settings.highContrast;
-        if (typeof raw.settings.showRunStickers === "boolean") d.settings.showRunStickers = raw.settings.showRunStickers;
+    if (rawObj.settings && typeof rawObj.settings === "object") {
+        const rs = /** @type {Record<string, unknown>} */ (rawObj.settings);
+        if (typeof rs.gameSpeed === "number" && [1, 2, 4].indexOf(rs.gameSpeed) !== -1) {
+            d.settings.gameSpeed = rs.gameSpeed;
+        }
+        if (typeof rs.musicOn === "boolean") d.settings.musicOn = rs.musicOn;
+        if (typeof rs.sfxOn === "boolean") d.settings.sfxOn = rs.sfxOn;
+        if (typeof rs.highContrast === "boolean") d.settings.highContrast = rs.highContrast;
+        if (typeof rs.showRunStickers === "boolean") d.settings.showRunStickers = rs.showRunStickers;
     }
-    if (Array.isArray(raw.profiles)) {
+    if (Array.isArray(rawObj.profiles)) {
         for (let i = 0; i < 3; i++) {
-            d.profiles[i] = normalizeProfile(raw.profiles[i], "P" + (i + 1));
+            d.profiles[i] = normalizeProfile(rawObj.profiles[i], "P" + (i + 1));
         }
     }
     return d;
 }
 
+/**
+ * @param {string} key
+ * @returns {boolean}
+ */
 export function isKeyInitiallyLocked(key) {
     return !!(LOCKED_DECK_SET[key] || LOCKED_JOKER_SET[key] || LOCKED_VOUCHER_SET[key]);
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {string} key
+ * @returns {boolean}
+ */
 export function isKeyUnlocked(profile, key) {
     if (!profile || profile.allUnlocked) return true;
     if (!isKeyInitiallyLocked(key)) return true;
     return !!(profile.unlocked && profile.unlocked[key]);
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {string} key
+ * @returns {boolean}
+ */
 export function isKeyDiscovered(profile, key) {
     if (!profile) return true;
     if (profile.allUnlocked) return true;
     return !!(profile.discovered && profile.discovered[key]);
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @returns {Record<string, boolean> | null}
+ */
 export function getUnlockedKeysMap(profile) {
     if (!profile || profile.allUnlocked) return null;
+    /** @type {Record<string, boolean>} */
     const map = Object.create(null);
     for (let i = 0; i < JOKER_DEFS.length; i++) {
         const id = JOKER_DEFS[i].id;
@@ -248,23 +348,43 @@ export function getUnlockedKeysMap(profile) {
     return map;
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {string} deckId
+ * @returns {number}
+ */
 export function getDeckMaxStake(profile, deckId) {
     if (!profile || !profile.deckWins) return 0;
     return Math.max(0, Math.min(8, profile.deckWins[deckId] || 0));
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {string} jokerId
+ * @returns {number}
+ */
 export function getJokerMaxStake(profile, jokerId) {
     if (!profile || !profile.jokerWins) return 0;
     return Math.max(0, Math.min(8, profile.jokerWins[jokerId] || 0));
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {string} deckId
+ * @param {number} stakeLevel
+ * @returns {boolean}
+ */
 export function isStakeUnlockedForDeck(profile, deckId, stakeLevel) {
     if (stakeLevel <= 1) return isKeyUnlocked(profile, deckId);
     if (!profile || profile.allUnlocked) return true;
     if (!isKeyUnlocked(profile, deckId)) return false;
-    return getDeckMaxStake(profile, deckId) >= (stakeLevel - 1);
+    return getDeckMaxStake(profile, deckId) >= stakeLevel - 1;
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @returns {number}
+ */
 export function countDistinctDeckWins(profile) {
     if (!profile || !profile.deckWins) return 0;
     let c = 0;
@@ -274,15 +394,28 @@ export function countDistinctDeckWins(profile) {
     return c;
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @returns {boolean}
+ */
 export function areChallengesUnlocked(profile) {
     if (!profile) return false;
     return !!profile.allUnlocked || countDistinctDeckWins(profile) >= 5;
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {string} challengeId
+ * @returns {boolean}
+ */
 export function isChallengeCompleted(profile, challengeId) {
     return !!(profile && profile.challengesCompleted && profile.challengesCompleted[challengeId]);
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @returns {ProgressMetrics}
+ */
 export function computeProgressMetrics(profile) {
     const p = profile || createEmptyProfile("P1");
     let deckStickers = 0;
@@ -315,7 +448,12 @@ export function computeProgressMetrics(profile) {
     }
 
     const discoveredTotal = p.allUnlocked
-        ? (JOKER_DEFS.length + TAROT_DEFS.length + PLANET_DEFS.length + SPECTRAL_DEFS.length + VOUCHER_DEFS.length + BLIND_DEFS.length)
+        ? JOKER_DEFS.length +
+          TAROT_DEFS.length +
+          PLANET_DEFS.length +
+          SPECTRAL_DEFS.length +
+          VOUCHER_DEFS.length +
+          BLIND_DEFS.length
         : Object.keys(p.discovered || {}).length;
 
     return {
@@ -339,19 +477,33 @@ export function computeProgressMetrics(profile) {
     };
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @returns {boolean}
+ */
 export function toggleProfileUnlockAll(profile) {
     if (!profile) return false;
     profile.allUnlocked = !profile.allUnlocked;
     return profile.allUnlocked;
 }
 
+/**
+ * @param {SaveData | null | undefined} saveData
+ * @param {number} idx
+ * @returns {void}
+ */
 export function resetProfile(saveData, idx) {
     if (!saveData || !Array.isArray(saveData.profiles)) return;
     const i = Math.max(0, Math.min(2, idx));
     saveData.profiles[i] = createEmptyProfile("P" + (i + 1));
 }
 
+/**
+ * @param {BalatroRun | null | undefined} run
+ * @returns {Card[]}
+ */
 function allRunPlayingCards(run) {
+    /** @type {Card[]} */
     const out = [];
     if (!run) return out;
     const arrs = [run.deck, run.hand, run.discardPile];
@@ -363,12 +515,25 @@ function allRunPlayingCards(run) {
     return out;
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {string} key
+ * @param {string} kind
+ * @param {UnlockNotice[]} outList
+ * @returns {void}
+ */
 function tryUnlock(profile, key, kind, outList) {
     if (!profile || profile.unlocked[key]) return;
     profile.unlocked[key] = true;
     outList.push({ id: key, kind });
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {BalatroRun | null | undefined} run
+ * @param {UnlockNotice[]} outList
+ * @returns {void}
+ */
 function evaluateDeckAndCollectionUnlocks(profile, run, outList) {
     if (!profile || profile.allUnlocked) return;
     const discCount = Object.keys(profile.discovered).length;
@@ -398,13 +563,19 @@ function evaluateDeckAndCollectionUnlocks(profile, run, outList) {
     // Tarot / Planet / Blind discovery unlocks
     let allTarots = true;
     for (let i = 0; i < TAROT_DEFS.length; i++) {
-        if (!profile.discovered[TAROT_DEFS[i].id]) { allTarots = false; break; }
+        if (!profile.discovered[TAROT_DEFS[i].id]) {
+            allTarots = false;
+            break;
+        }
     }
     if (allTarots) tryUnlock(profile, "j_cartomancer", "Joker", outList);
 
     let allPlanets = true;
     for (let i = 0; i < PLANET_DEFS.length; i++) {
-        if (!profile.discovered[PLANET_DEFS[i].id]) { allPlanets = false; break; }
+        if (!profile.discovered[PLANET_DEFS[i].id]) {
+            allPlanets = false;
+            break;
+        }
     }
     if (allPlanets) tryUnlock(profile, "j_astronomer", "Joker", outList);
 
@@ -423,9 +594,18 @@ function evaluateDeckAndCollectionUnlocks(profile, run, outList) {
     }
 }
 
+/**
+ * @param {ProfileSlot | null | undefined} profile
+ * @param {string} type
+ * @param {RunEventPayload | null | undefined} payload
+ * @param {BalatroRun | null | undefined} run
+ * @returns {UnlockNotice[]}
+ */
 export function recordRunEvent(profile, type, payload, run) {
+    /** @type {UnlockNotice[]} */
     const unlockedNow = [];
     if (!profile) return unlockedNow;
+    /** @type {RunEventPayload} */
     const p = payload || {};
     const s = profile.stats;
     const isSeeded = !!(run && run.seeded);
@@ -512,13 +692,14 @@ export function recordRunEvent(profile, type, payload, run) {
             s.cardsPlayed += cards.length;
             let goldCount = 0;
             let club7Count = 0;
-            const pareidolia = !!(run && run.jokers && run.jokers.some(j => j.id === "j_pareidolia" && !j.debuffed));
+            const pareidolia = !!(run && run.jokers && run.jokers.some((j) => j.id === "j_pareidolia" && !j.debuffed));
             for (let i = 0; i < cards.length; i++) {
                 const c = cards[i];
                 if (c.isFace || pareidolia) s.faceCardsPlayed += 1;
                 if (c.enhancement === "m_gold") goldCount++;
                 if (c.rank === 7 && c.suit === "Clubs" && c.enhancement !== "m_stone") club7Count++;
-                if (c.enhancement === "m_gold" && c.seal === "Gold") tryUnlock(profile, "j_certificate", "Joker", unlockedNow);
+                if (c.enhancement === "m_gold" && c.seal === "Gold")
+                    tryUnlock(profile, "j_certificate", "Joker", unlockedNow);
             }
             if (s.handsPlayed >= 200) tryUnlock(profile, "j_acrobat", "Joker", unlockedNow);
             if (s.faceCardsPlayed >= 300) tryUnlock(profile, "j_sock_and_buskin", "Joker", unlockedNow);
@@ -544,14 +725,14 @@ export function recordRunEvent(profile, type, payload, run) {
         if (trackProgression) {
             s.cardsDiscarded += cards.length;
             if (s.cardsDiscarded >= 2500) tryUnlock(profile, "v_recyclomancy", "Voucher", unlockedNow);
-            if (cards.length === 5 && cards.every(c => c.rank === 11 && c.enhancement !== "m_stone")) {
+            if (cards.length === 5 && cards.every((c) => c.rank === 11 && c.enhancement !== "m_stone")) {
                 tryUnlock(profile, "j_hit_the_road", "Joker", unlockedNow);
             }
             if (cards.length === 5) {
                 const mods = run && run.liveEvalMods ? run.liveEvalMods() : {};
                 const info = getPokerHandInfo(cards, mods);
                 if (info.handType === "Straight Flush") {
-                    const ranks = cards.map(c => c.rank).sort((a, b) => a - b);
+                    const ranks = cards.map((c) => c.rank).sort((a, b) => a - b);
                     if (ranks[0] === 10 && ranks[4] === 14) {
                         tryUnlock(profile, "j_brainstorm", "Joker", unlockedNow);
                     }
@@ -561,7 +742,13 @@ export function recordRunEvent(profile, type, payload, run) {
     } else if (type === "modify_deck" && run) {
         if (trackProgression) {
             const allCards = allRunPlayingCards(run);
-            let wild = 0, glass = 0, enh = 0, sp = 0, he = 0, cl = 0, di = 0;
+            let wild = 0,
+                glass = 0,
+                enh = 0,
+                sp = 0,
+                he = 0,
+                cl = 0,
+                di = 0;
             for (let i = 0; i < allCards.length; i++) {
                 const c = allCards[i];
                 if (c.enhancement) enh++;
@@ -587,7 +774,8 @@ export function recordRunEvent(profile, type, payload, run) {
         }
     } else if (type === "modify_jokers" && run) {
         if (trackProgression) {
-            let poly = 0, ed = 0;
+            let poly = 0,
+                ed = 0;
             for (let i = 0; i < run.jokers.length; i++) {
                 if (run.jokers[i].edition) ed++;
                 if (run.jokers[i].edition === "polychrome") poly++;
@@ -608,7 +796,8 @@ export function recordRunEvent(profile, type, payload, run) {
             }
             if (p.blindProto && p.blindProto.isBoss) {
                 if (p.lastHandPlayed === "High Card") tryUnlock(profile, "j_hanging_chad", "Joker", unlockedNow);
-                if (p.handsPlayedRound === 1 && p.discardsUsedRound === 0) tryUnlock(profile, "j_matador", "Joker", unlockedNow);
+                if (p.handsPlayedRound === 1 && p.discardsUsedRound === 0)
+                    tryUnlock(profile, "j_matador", "Joker", unlockedNow);
             }
             if (run && run.evalBreakdown && run.interestCap > 0 && !run.noInterest) {
                 const maxPossibleInt = run.interestAmount * Math.floor(run.interestCap / 5);
@@ -645,11 +834,16 @@ export function recordRunEvent(profile, type, payload, run) {
                 if (run.round <= 18) tryUnlock(profile, "j_wee", "Joker", unlockedNow);
                 if (run.round <= 12) tryUnlock(profile, "j_merry_andy", "Joker", unlockedNow);
                 if (!run.everHadFiveOrMoreJokers) tryUnlock(profile, "j_invisible", "Joker", unlockedNow);
-                if (run.hands["Pair"] && run.hands["Pair"].played === 0) tryUnlock(profile, "j_duo", "Joker", unlockedNow);
-                if (run.hands["Three of a Kind"] && run.hands["Three of a Kind"].played === 0) tryUnlock(profile, "j_trio", "Joker", unlockedNow);
-                if (run.hands["Four of a Kind"] && run.hands["Four of a Kind"].played === 0) tryUnlock(profile, "j_family", "Joker", unlockedNow);
-                if (run.hands["Straight"] && run.hands["Straight"].played === 0) tryUnlock(profile, "j_order", "Joker", unlockedNow);
-                if (run.hands["Flush"] && run.hands["Flush"].played === 0) tryUnlock(profile, "j_tribe", "Joker", unlockedNow);
+                if (run.hands["Pair"] && run.hands["Pair"].played === 0)
+                    tryUnlock(profile, "j_duo", "Joker", unlockedNow);
+                if (run.hands["Three of a Kind"] && run.hands["Three of a Kind"].played === 0)
+                    tryUnlock(profile, "j_trio", "Joker", unlockedNow);
+                if (run.hands["Four of a Kind"] && run.hands["Four of a Kind"].played === 0)
+                    tryUnlock(profile, "j_family", "Joker", unlockedNow);
+                if (run.hands["Straight"] && run.hands["Straight"].played === 0)
+                    tryUnlock(profile, "j_order", "Joker", unlockedNow);
+                if (run.hands["Flush"] && run.hands["Flush"].played === 0)
+                    tryUnlock(profile, "j_tribe", "Joker", unlockedNow);
             }
         }
     }
@@ -662,41 +856,60 @@ export function recordRunEvent(profile, type, payload, run) {
 // PS2 Memory Card / AthenaEnv Persistence
 // =========================================================================
 
+/** @typedef {{ loadFile?: (p: string) => string | null, open?: (p: string, m: string, err?: { errno?: number }) => { readAsString?: () => string | null, puts: (s: string) => void, flush?: () => void, close?: () => void } | null }} StdDynamic */
+
+/** @type {string} */
 let lastSaveStatus = "RAM";
 
+/**
+ * @returns {string}
+ */
 export function getLastSaveStatus() {
     return lastSaveStatus;
 }
 
 let mcDriversAttempted = false;
 
+/**
+ * @returns {void}
+ */
 function ensureMemoryCardDrivers() {
     if (mcDriversAttempted) return;
     mcDriversAttempted = true;
-    if (typeof IOP !== "undefined" && IOP && typeof IOP.loadModule === "function") {
-        const mods = ["sio2man", "mcman", "mcserv"];
-        for (let i = 0; i < mods.length; i++) {
-            try {
-                IOP.loadModule(mods[i]);
-            } catch (_e) {
-                // Module may already be loaded by athena.ini
+    if (typeof IOP !== "undefined" && IOP) {
+        const iopDyn = /** @type {{ loadModule?: (name: string) => unknown }} */ (/** @type {unknown} */ (IOP));
+        if (typeof iopDyn.loadModule === "function") {
+            const mods = ["sio2man", "mcman", "mcserv"];
+            for (let i = 0; i < mods.length; i++) {
+                try {
+                    iopDyn.loadModule(mods[i]);
+                } catch (_e) {
+                    // Module may already be loaded by athena.ini
+                }
             }
         }
     }
     if (typeof System !== "undefined" && System && typeof System.getMCInfo === "function") {
-        try { System.getMCInfo(0); } catch (_e) {}
+        try {
+            System.getMCInfo(0);
+        } catch (_e) {}
     }
 }
 
+/**
+ * @param {string} path
+ * @returns {string | null}
+ */
 function tryReadFileStd(path) {
     if (typeof std === "undefined" || !std) return null;
+    const stdDyn = /** @type {StdDynamic} */ (/** @type {unknown} */ (std));
     try {
-        if (typeof std.loadFile === "function") {
-            const text = std.loadFile(path);
+        if (typeof stdDyn.loadFile === "function") {
+            const text = stdDyn.loadFile(path);
             if (text && text.length > 0) return text;
         }
-        if (typeof std.open === "function") {
-            const f = std.open(path, "r");
+        if (typeof stdDyn.open === "function") {
+            const f = stdDyn.open(path, "r");
             if (f) {
                 const text = f.readAsString ? f.readAsString() : null;
                 if (f.close) f.close();
@@ -709,29 +922,45 @@ function tryReadFileStd(path) {
     return null;
 }
 
+/**
+ * @param {string} path
+ * @returns {number | null}
+ */
 function ensureDirForFile(path) {
     if (typeof os === "undefined" || !os || typeof os.mkdir !== "function") return null;
     const slash = path.lastIndexOf("/");
+    /** @type {number | null} */
     let mkRes = null;
     if (slash > 0) {
-        try { mkRes = os.mkdir(path.slice(0, slash)); } catch (_e) {}
+        try {
+            mkRes = os.mkdir(path.slice(0, slash));
+        } catch (_e) {}
     }
     return mkRes;
 }
 
+/**
+ * @param {string} path
+ * @param {string} content
+ * @param {string[]} [diagErrOut]
+ * @returns {boolean}
+ */
 function tryWriteFileStd(path, content, diagErrOut) {
-    if (typeof std === "undefined" || !std || typeof std.open !== "function") return false;
+    if (typeof std === "undefined" || !std) return false;
+    const stdDyn = /** @type {StdDynamic} */ (/** @type {unknown} */ (std));
+    if (typeof stdDyn.open !== "function") return false;
     try {
         const mkRes = ensureDirForFile(path);
+        /** @type {{ errno?: number }} */
         const errObj = {};
-        const f = std.open(path, "w", errObj);
+        const f = stdDyn.open(path, "w", errObj);
         if (!f) {
             if (diagErrOut) diagErrOut.push(path + ":mkdir=" + mkRes + ",errno=" + errObj.errno);
             return false;
         }
         f.puts(content);
         if (typeof f.flush === "function") f.flush();
-        f.close();
+        if (f.close) f.close();
         return true;
     } catch (e) {
         if (diagErrOut) diagErrOut.push(path + ":ex=" + e);
@@ -739,6 +968,9 @@ function tryWriteFileStd(path, content, diagErrOut) {
     }
 }
 
+/**
+ * @returns {SaveData}
+ */
 export function loadSaveData() {
     ensureMemoryCardDrivers();
     for (let i = 0; i < SAVE_PATHS.length; i++) {
@@ -746,7 +978,7 @@ export function loadSaveData() {
         const raw = tryReadFileStd(path);
         if (raw) {
             try {
-                const parsed = JSON.parse(raw);
+                const parsed = /** @type {unknown} */ (JSON.parse(raw));
                 lastSaveStatus = i < 2 ? "MC0" : "MC1";
                 return normalizeSaveData(parsed);
             } catch (_e) {
@@ -756,10 +988,13 @@ export function loadSaveData() {
     }
     // No existing save found; write default save directly to probe mc0:/mc1: cleanly
     const defSave = createDefaultSaveData();
+    /** @type {string[]} */
     const diag = [];
     if (typeof std !== "undefined" && std && typeof std.open === "function") {
         let defJson = "";
-        try { defJson = JSON.stringify(defSave); } catch (_e) {}
+        try {
+            defJson = JSON.stringify(defSave);
+        } catch (_e) {}
         if (defJson) {
             for (let i = 0; i < SAVE_PATHS.length; i++) {
                 if (tryWriteFileStd(SAVE_PATHS[i], defJson, diag)) {
@@ -773,6 +1008,10 @@ export function loadSaveData() {
     return defSave;
 }
 
+/**
+ * @param {SaveData | null | undefined} saveData
+ * @returns {boolean}
+ */
 export function persistSaveData(saveData) {
     if (!saveData) return false;
     ensureMemoryCardDrivers();

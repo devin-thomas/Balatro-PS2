@@ -5,11 +5,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** @type {string} */
 const __filename = fileURLToPath(import.meta.url);
+/** @type {string} */
 const __dirname = path.dirname(__filename);
+/** @type {string} */
 const ROOT = path.resolve(__dirname, "..");
 
+/** @type {readonly string[]} */
 const FILES = [
+    "src/engine/contracts.js",
     "src/engine/rng.js",
     "src/engine/items_data.js",
     "src/engine/cards.js",
@@ -31,6 +36,7 @@ const FILES = [
     "src/entry.js",
 ];
 
+/** @type {string} */
 const EXTERNAL_HEADER = `import {
     POKER_HANDS as DATA_POKER_HANDS,
     DECKS as DATA_DECKS,
@@ -48,9 +54,19 @@ const EXTERNAL_HEADER = `import {
     CHALLENGE_RULES as DATA_CHALLENGE_RULES,
 } from "balatro_data.js";`;
 
+/**
+ * Strip ES module syntax, JSDoc blocks, and pure comment lines for single-file QuickJS bundling.
+ * @param {string} source
+ * @param {string} relPath
+ * @returns {string}
+ */
 function stripModuleSyntax(source, relPath) {
     // Normalize CRLF -> LF
     let src = source.replace(/\r\n/g, "\n");
+
+    // Strip standalone JSDoc / block comment blocks and inline JSDoc type casts before checking declarations
+    src = src.replace(/^[ \t]*\/\*[\s\S]*?\*\/[ \t]*\n?/gm, "");
+    src = src.replace(/\/\*\*\s*@(?:type|param|returns|typedef|template)\b[\s\S]*?\*\/\s*/g, "");
 
     // Remove multi-line or single-line import blocks at statement level:
     //   import ... from "...";
@@ -58,7 +74,7 @@ function stripModuleSyntax(source, relPath) {
     src = src.replace(/^import\s[\s\S]*?from\s+["'][^"']+["'];?\s*\n?/gm, "");
     src = src.replace(/^import\s+["'][^"']+["'];?\s*\n?/gm, "");
 
-    // Remove re-export blocks like: export { ... }; or export { ... } from "...";
+    // Remove re-export blocks like: export {}; export { ... }; or export { ... } from "...";
     src = src.replace(/^export\s*\{[\s\S]*?\}(?:\s*from\s+["'][^"']+["'])?;?\s*\n?/gm, "");
 
     // Strip leading `export ` keyword on declarations
@@ -69,7 +85,7 @@ function stripModuleSyntax(source, relPath) {
     if (relPath === "src/engine/items_data.js") {
         src = src.replace(
             /^const\s+([A-Z0-9_]+)\s*=\s*(\[[\s\S]*?\n\]|\{[\s\S]*?\n\});/gm,
-            (full, varName, jsonLit) => {
+            (/** @type {string} */ full, /** @type {string} */ varName, /** @type {string} */ jsonLit) => {
                 try {
                     const parsed = JSON.parse(jsonLit);
                     return `const ${varName} = JSON.parse(${JSON.stringify(JSON.stringify(parsed))});`;
@@ -83,17 +99,28 @@ function stripModuleSyntax(source, relPath) {
     // Strip pure comment-only lines, preserve indentation so checkDuplicateTopLevelDecls stays accurate
     src = src
         .split("\n")
-        .filter(ln => {
+        .filter((/** @type {string} */ ln) => {
             const t = ln.trim();
             return t.length > 0 && !t.startsWith("//");
         })
         .join("\n");
 
-    return `// ---- ${relPath} ----\n${src.trim()}\n`;
+    const trimmed = src.trim();
+    if (trimmed.length === 0) {
+        return "";
+    }
+    return `// ---- ${relPath} ----\n${trimmed}\n`;
 }
 
+/**
+ * Verify that bundling multiple modules produced no colliding top-level declarations.
+ * @param {string} bundled
+ * @returns {void}
+ */
 function checkDuplicateTopLevelDecls(bundled) {
+    /** @type {Map<string, number>} */
     const seen = new Map();
+    /** @type {string[]} */
     const duplicates = [];
     const lines = bundled.split("\n");
     for (let i = 0; i < lines.length; i++) {
@@ -101,8 +128,9 @@ function checkDuplicateTopLevelDecls(bundled) {
         const m = line.match(/^(?:async\s+function|function|const|let|var|class)\s+([A-Za-z0-9_$]+)\b/);
         if (m) {
             const name = m[1];
-            if (seen.has(name)) {
-                duplicates.push(`${name} (lines ${seen.get(name)} and ${i + 1})`);
+            const prevLine = seen.get(name);
+            if (prevLine !== undefined) {
+                duplicates.push(`${name} (lines ${prevLine} and ${i + 1})`);
             } else {
                 seen.set(name, i + 1);
             }
@@ -113,17 +141,30 @@ function checkDuplicateTopLevelDecls(bundled) {
     }
 }
 
+/**
+ * Build the single-file QuickJS bundle at src/main.js.
+ * @returns {void}
+ */
 function main() {
+    /** @type {string[]} */
     const parts = [
         "// GENERATED FILE — DO NOT EDIT DIRECTLY. Edit src/engine/*, src/ui/*, src/entry.js and run `node scripts/bundle.mjs`.",
         EXTERNAL_HEADER,
         "",
     ];
 
+    let bundledCount = 0;
     for (const rel of FILES) {
         const full = path.join(ROOT, rel);
+        if (rel === "src/engine/contracts.js" && !fs.existsSync(full)) {
+            continue;
+        }
         const raw = fs.readFileSync(full, "utf8");
-        parts.push(stripModuleSyntax(raw, rel));
+        const stripped = stripModuleSyntax(raw, rel);
+        if (stripped.length > 0) {
+            parts.push(stripped);
+            bundledCount++;
+        }
     }
 
     const out = parts.join("\n");
@@ -131,7 +172,7 @@ function main() {
 
     const outPath = path.join(ROOT, "src/main.js");
     fs.writeFileSync(outPath, out, "utf8");
-    console.log(`Bundled ${FILES.length} modules -> ${outPath} (${Buffer.byteLength(out, "utf8")} bytes)`);
+    console.log(`Bundled ${bundledCount} modules -> ${outPath} (${Buffer.byteLength(out, "utf8")} bytes)`);
 }
 
 main();

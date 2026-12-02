@@ -1,19 +1,34 @@
 // All 22 Tarots, 12 Planets, and 18 Spectrals + legality checks (sim/core/src/tarots.rs).
 
-import {
-    SUITS,
-    RANK_BY_ID,
-    makeCard,
-    cloneCardFreshCopy,
-    changeCardSuit,
-    changeCardRank,
-    levelUpHand,
-    HAND_LIST,
-} from "./cards.js";
+import { makeCard, cloneCardFreshCopy, changeCardSuit, changeCardRank, levelUpHand, HAND_LIST } from "./cards.js";
 import { CONSUMABLE_BY_ID, ENHANCED_POOL } from "./items_data.js";
 import { elementIndex, pollEdition, handForPlanet } from "./pools.js";
-import { applyPlayingCardsAdded, findJoker, rollToDoHand } from "./jokers.js";
+import { applyPlayingCardsAdded, rollToDoHand } from "./jokers.js";
 
+/** @typedef {import("./contracts.js").Suit} Suit */
+/** @typedef {import("./contracts.js").ConsumableSet} ConsumableSet */
+/** @typedef {import("./contracts.js").ConsumableInstance} ConsumableInstance */
+/** @typedef {import("./contracts.js").JokerInstance} JokerInstance */
+/** @typedef {import("./contracts.js").ActionResult} ActionResult */
+/** @typedef {import("./contracts.js").BalatroRun} BalatroRun */
+
+/**
+ * @typedef {object} UseConsumableHelpers
+ * @property {(j: JokerInstance) => number} jokerSellValue
+ * @property {(key: string) => ConsumableInstance} addConsumable
+ * @property {(set: ConsumableSet, app: string, soulable: boolean) => string} createConsumableKey
+ * @property {(rarity: number | null, legendary: boolean, app: string, area: string) => JokerInstance} createJoker
+ * @property {(j: JokerInstance) => void} addJoker
+ * @property {(j: JokerInstance) => void} addCopiedJoker
+ * @property {(idx: number) => void} removeJokerAt
+ * @property {(key: string) => void} addUsed
+ * @property {(idx: number) => { idx: number, blueprint: boolean } | null} resolveEffective
+ */
+
+/**
+ * @param {BalatroRun} run
+ * @returns {boolean}
+ */
 function isTargetingState(run) {
     if (run.state === "PLAYING") return true;
     if (run.state === "PACK_OPEN" && run.pack) {
@@ -22,7 +37,12 @@ function isTargetingState(run) {
     return false;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @returns {number[]}
+ */
 function editionlessJokerSortIds(run) {
+    /** @type {number[]} */
     const ids = [];
     for (let i = 0; i < run.jokers.length; i++) {
         if (!run.jokers[i].edition) ids.push(run.jokers[i].sortId);
@@ -30,9 +50,16 @@ function editionlessJokerSortIds(run) {
     return ids;
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @param {readonly number[]} [targets]
+ * @returns {{ ok: boolean, reason?: string }}
+ */
 export function canUseConsumable(run, key, targets) {
     if (run.state === "GAME_OVER" || run.state === "WON") return { ok: false, reason: "Game ended" };
     const tList = targets || [];
+    /** @type {Record<number, boolean>} */
     const seen = Object.create(null);
     for (let i = 0; i < tList.length; i++) {
         const idx = tList[i];
@@ -51,9 +78,11 @@ export function canUseConsumable(run, key, targets) {
         key === "c_emperor" ||
         meta.set === "Planet"
     ) {
-        if ((key === "c_high_priestess" || key === "c_emperor") &&
-            !run.consumables.some(c => c.id === key) &&
-            run.consumables.length >= run.consumableSlots) {
+        if (
+            (key === "c_high_priestess" || key === "c_emperor") &&
+            !run.consumables.some((c) => c.id === key) &&
+            run.consumables.length >= run.consumableSlots
+        ) {
             return { ok: false, reason: "No consumable slot" };
         }
         return { ok: true };
@@ -80,7 +109,7 @@ export function canUseConsumable(run, key, targets) {
     }
 
     if (key === "c_fool") {
-        if (!run.consumables.some(c => c.id === "c_fool") && run.consumables.length >= run.consumableSlots) {
+        if (!run.consumables.some((c) => c.id === "c_fool") && run.consumables.length >= run.consumableSlots) {
             return { ok: false, reason: "No consumable slot" };
         }
         if (!run.lastTarotPlanet || run.lastTarotPlanet === "c_fool") {
@@ -99,14 +128,18 @@ export function canUseConsumable(run, key, targets) {
         const modNum = Math.min(5, meta.maxHighlighted);
         const minNum = Math.max(1, meta.minHighlighted);
         if (tList.length < minNum || tList.length > modNum) {
-            return { ok: false, reason: "Select " + (minNum === modNum ? minNum : (minNum + "-" + modNum)) + " card(s)" };
+            return { ok: false, reason: "Select " + (minNum === modNum ? minNum : minNum + "-" + modNum) + " card(s)" };
         }
         return { ok: true };
     }
 
     if (
-        key === "c_familiar" || key === "c_grim" || key === "c_incantation" ||
-        key === "c_immolate" || key === "c_sigil" || key === "c_ouija"
+        key === "c_familiar" ||
+        key === "c_grim" ||
+        key === "c_incantation" ||
+        key === "c_immolate" ||
+        key === "c_sigil" ||
+        key === "c_ouija"
     ) {
         if (!isTargetingState(run) || run.hand.length <= 1) {
             return { ok: false, reason: "Needs 2+ cards in hand" };
@@ -117,12 +150,17 @@ export function canUseConsumable(run, key, targets) {
     return { ok: false, reason: "Cannot use here" };
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @returns {boolean}
+ */
 export function consumableHasAnyUse(run, key) {
     if (canUseConsumable(run, key, []).ok) return true;
     const meta = CONSUMABLE_BY_ID[key];
     if (!meta) return false;
     if (key === "c_aura") {
-        return isTargetingState(run) && run.hand.some(c => !c.edition);
+        return isTargetingState(run) && run.hand.some((c) => !c.edition);
     }
     if (meta.maxHighlighted > 0) {
         const minNum = Math.max(1, meta.minHighlighted);
@@ -131,21 +169,40 @@ export function consumableHasAnyUse(run, key) {
     return false;
 }
 
+/** @type {Record<string, Suit>} */
 const CHAR_TO_SUIT = { S: "Spades", H: "Hearts", D: "Diamonds", C: "Clubs" };
+/** @type {Record<string, number>} */
 const CHAR_TO_RANK = {
-    "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9,
-    "T": 10, "J": 11, "Q": 12, "K": 13, "A": 14,
+    2: 2,
+    3: 3,
+    4: 4,
+    5: 5,
+    6: 6,
+    7: 7,
+    8: 8,
+    9: 9,
+    T: 10,
+    J: 11,
+    Q: 12,
+    K: 13,
+    A: 14,
 };
 
+/**
+ * @param {BalatroRun} run
+ * @param {number} extra
+ * @param {"Familiar" | "Grim" | "Incantation"} kind
+ * @returns {void}
+ */
 function destroyAndCreate(run, extra, kind) {
-    const ids = run.hand.map(c => c.sortId).sort((a, b) => a - b);
+    const ids = run.hand.map((c) => c.sortId).sort((a, b) => a - b);
     const sid = ids[elementIndex(run.rng, "random_destroy", ids.length)];
-    const pos = run.hand.findIndex(c => c.sortId === sid);
+    const pos = run.hand.findIndex((c) => c.sortId === sid);
     if (pos !== -1) {
         const removed = run.hand.splice(pos, 1)[0];
         run.destroyedCards.push(removed);
     }
-    const cenPool = ENHANCED_POOL.filter(k => k !== "m_stone");
+    const cenPool = ENHANCED_POOL.filter((k) => k !== "m_stone");
     for (let i = 0; i < extra; i++) {
         let rankChar = "A";
         let suitChar = "S";
@@ -168,6 +225,13 @@ function destroyAndCreate(run, extra, kind) {
     applyPlayingCardsAdded(run.jokers, extra);
 }
 
+/**
+ * @param {BalatroRun} run
+ * @param {string} key
+ * @param {readonly number[]} targets
+ * @param {UseConsumableHelpers} helpers
+ * @returns {ActionResult}
+ */
 export function useConsumableKey(run, key, targets, helpers) {
     const meta = CONSUMABLE_BY_ID[key];
     const set = meta.set;
@@ -180,21 +244,37 @@ export function useConsumableKey(run, key, targets, helpers) {
     let msg = "";
 
     if (key === "c_magician") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_lucky"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_lucky";
+        });
     } else if (key === "c_empress") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_mult"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_mult";
+        });
     } else if (key === "c_heirophant") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_bonus"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_bonus";
+        });
     } else if (key === "c_lovers") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_wild"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_wild";
+        });
     } else if (key === "c_chariot") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_steel"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_steel";
+        });
     } else if (key === "c_justice") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_glass"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_glass";
+        });
     } else if (key === "c_devil") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_gold"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_gold";
+        });
     } else if (key === "c_tower") {
-        tList.forEach(i => { run.hand[i].enhancement = "m_stone"; });
+        tList.forEach((i) => {
+            run.hand[i].enhancement = "m_stone";
+        });
     } else if (key === "c_death") {
         let right = tList[0];
         for (let i = 1; i < tList.length; i++) if (tList[i] > right) right = tList[i];
@@ -217,13 +297,13 @@ export function useConsumableKey(run, key, targets, helpers) {
             changeCardRank(c, nextRank);
         }
     } else if (key === "c_star") {
-        tList.forEach(i => changeCardSuit(run.hand[i], "Diamonds"));
+        tList.forEach((i) => changeCardSuit(run.hand[i], "Diamonds"));
     } else if (key === "c_moon") {
-        tList.forEach(i => changeCardSuit(run.hand[i], "Clubs"));
+        tList.forEach((i) => changeCardSuit(run.hand[i], "Clubs"));
     } else if (key === "c_sun") {
-        tList.forEach(i => changeCardSuit(run.hand[i], "Hearts"));
+        tList.forEach((i) => changeCardSuit(run.hand[i], "Hearts"));
     } else if (key === "c_world") {
-        tList.forEach(i => changeCardSuit(run.hand[i], "Spades"));
+        tList.forEach((i) => changeCardSuit(run.hand[i], "Spades"));
     } else if (key === "c_talisman") {
         run.hand[tList[0]].seal = "Gold";
     } else if (key === "c_deja_vu") {
@@ -233,14 +313,18 @@ export function useConsumableKey(run, key, targets, helpers) {
     } else if (key === "c_medium") {
         run.hand[tList[0]].seal = "Purple";
     } else if (key === "c_aura") {
-        run.hand[tList[0]].edition = pollEdition(run.rng, "aura", 1.0, true, true, run.editionRate);
+        run.hand[tList[0]].edition = /** @type {import("./contracts.js").CardEdition | null} */ (
+            pollEdition(run.rng, "aura", 1.0, true, true, run.editionRate)
+        );
     } else if (key === "c_sigil") {
         const suit = CHAR_TO_SUIT[["S", "H", "D", "C"][elementIndex(run.rng, "sigil", 4)]];
-        run.hand.forEach(c => changeCardSuit(c, suit));
+        run.hand.forEach((c) => changeCardSuit(c, suit));
     } else if (key === "c_ouija") {
-        const rChar = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"][elementIndex(run.rng, "ouija", 13)];
+        const rChar = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"][
+            elementIndex(run.rng, "ouija", 13)
+        ];
         const rId = CHAR_TO_RANK[rChar];
-        run.hand.forEach(c => changeCardRank(c, rId));
+        run.hand.forEach((c) => changeCardRank(c, rId));
         run.handSize -= 1;
     } else if (key === "c_cryptid") {
         const src = run.hand[tList[0]];
@@ -270,7 +354,7 @@ export function useConsumableKey(run, key, targets, helpers) {
         run.rng.pseudoshuffle(temp, "immolate");
         const n = Math.min(5, temp.length);
         for (let i = 0; i < n; i++) {
-            const pos = run.hand.findIndex(c => c.sortId === temp[i].sortId);
+            const pos = run.hand.findIndex((c) => c.sortId === temp[i].sortId);
             if (pos !== -1) {
                 const rem = run.hand.splice(pos, 1)[0];
                 run.destroyedCards.push(rem);
@@ -308,43 +392,45 @@ export function useConsumableKey(run, key, targets, helpers) {
         helpers.addJoker(j);
         run.dollars = 0;
     } else if (key === "c_ankh") {
-        const ids = run.jokers.map(j => j.sortId).sort((a, b) => a - b);
+        const ids = run.jokers.map((j) => j.sortId).sort((a, b) => a - b);
         const pickSid = ids[elementIndex(run.rng, "ankh_choice", ids.length)];
-        const chosen = run.jokers.find(j => j.sortId === pickSid);
+        const chosen = run.jokers.find((j) => j.sortId === pickSid);
         for (let i = run.jokers.length - 1; i >= 0; i--) {
             if (run.jokers[i].sortId !== pickSid && !run.jokers[i].eternal) {
                 helpers.removeJokerAt(i);
             }
         }
-        if (chosen.id === "j_todo_list") {
-            rollToDoHand(run.rng, run.hands, null);
+        if (chosen) {
+            if (chosen.id === "j_todo_list") {
+                rollToDoHand(run.rng, run.hands, null);
+            }
+            const copy = Object.assign({}, chosen, {
+                sortId: run.nextSortId(),
+                uid: 0,
+                edition: chosen.edition === "negative" ? null : chosen.edition,
+                debuffed: chosen.perishTally === 0,
+                flipped: false,
+                state: Object.assign({}, chosen.state),
+            });
+            copy.uid = copy.sortId;
+            helpers.addUsed(copy.id);
+            helpers.addCopiedJoker(copy);
         }
-        const copy = Object.assign({}, chosen, {
-            sortId: run.nextSortId(),
-            uid: 0,
-            edition: chosen.edition === "negative" ? null : chosen.edition,
-            debuffed: chosen.perishTally === 0,
-            flipped: false,
-            state: Object.assign({}, chosen.state),
-        });
-        copy.uid = copy.sortId;
-        helpers.addUsed(copy.id);
-        helpers.addCopiedJoker(copy);
     } else if (key === "c_wheel_of_fortune") {
         if (run.rng.random("wheel_of_fortune") < run.probNormal / 4.0) {
             const pool = editionlessJokerSortIds(run).sort((a, b) => a - b);
             const sid = pool[elementIndex(run.rng, "wheel_of_fortune", pool.length)];
             const ed = pollEdition(run.rng, "wheel_of_fortune", 1.0, true, true, run.editionRate);
-            const target = run.jokers.find(j => j.sortId === sid);
+            const target = run.jokers.find((j) => j.sortId === sid);
             if (target) target.edition = ed;
-            msg = ed ? ("Edition: " + ed + "!") : "Nope!";
+            msg = ed ? "Edition: " + ed + "!" : "Nope!";
         } else {
             msg = "Nope!";
         }
     } else if (key === "c_ectoplasm") {
         const pool = editionlessJokerSortIds(run).sort((a, b) => a - b);
         const sid = pool[elementIndex(run.rng, "ectoplasm", pool.length)];
-        const target = run.jokers.find(j => j.sortId === sid);
+        const target = run.jokers.find((j) => j.sortId === sid);
         if (target) target.edition = "negative";
         run.jokerSlots += 1;
         run.handSize -= run.ectoMinus;
@@ -352,7 +438,7 @@ export function useConsumableKey(run, key, targets, helpers) {
     } else if (key === "c_hex") {
         const pool = editionlessJokerSortIds(run).sort((a, b) => a - b);
         const sid = pool[elementIndex(run.rng, "hex", pool.length)];
-        const target = run.jokers.find(j => j.sortId === sid);
+        const target = run.jokers.find((j) => j.sortId === sid);
         if (target) target.edition = "polychrome";
         for (let i = run.jokers.length - 1; i >= 0; i--) {
             if (run.jokers[i].sortId !== sid && !run.jokers[i].eternal) {

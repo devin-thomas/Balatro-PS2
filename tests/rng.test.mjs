@@ -35,7 +35,11 @@ test("RngState matches sim/core golden streams", () => {
             const ps = rng.pseudoseed(d.key);
             assert.equal(ps, d.pseudoseed, `pseudoseed mismatch for ${st.seed} key=${d.key}`);
             assert.equal(LuaRandom.seeded(ps).random(), d.random, `random mismatch for ${st.seed} key=${d.key}`);
-            assert.equal(LuaRandom.seeded(ps).randomRange(1, 100), d.range_1_100, `range mismatch for ${st.seed} key=${d.key}`);
+            assert.equal(
+                LuaRandom.seeded(ps).randomRange(1, 100),
+                d.range_1_100,
+                `range mismatch for ${st.seed} key=${d.key}`
+            );
         }
     }
 });

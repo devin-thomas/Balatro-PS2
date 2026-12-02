@@ -2,6 +2,16 @@
 
 import { SUITS, RANKS_INFO, makeCard } from "./cards.js";
 
+/** @typedef {import("./contracts.js").Suit} Suit */
+/** @typedef {import("./contracts.js").Card} Card */
+/** @typedef {import("./contracts.js").MakeCardOpts} MakeCardOpts */
+/** @typedef {import("./contracts.js").DeckDef} DeckDef */
+/** @typedef {import("./contracts.js").ChallengeCardSpec} ChallengeCardSpec */
+/** @typedef {import("./contracts.js").ChallengeDef} ChallengeDef */
+/** @typedef {import("./contracts.js").ChallengeRuleSpec} ChallengeRuleSpec */
+/** @typedef {import("./contracts.js").ChallengeRuleLocEntry} ChallengeRuleLocEntry */
+
+/** @type {DeckDef} */
 export const CHALLENGE_DECK_DEF = {
     id: "b_challenge",
     name: "Challenge Deck",
@@ -10,18 +20,38 @@ export const CHALLENGE_DECK_DEF = {
     config: {},
 };
 
+/** @type {Record<string, Suit>} */
 const SUIT_BY_CODE = { S: "Spades", H: "Hearts", C: "Clubs", D: "Diamonds" };
+/** @type {Record<string, number>} */
 const RANK_BY_CODE = {
-    "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9,
-    "T": 10, "10": 10, "J": 11, "Q": 12, "K": 13, "A": 14,
+    2: 2,
+    3: 3,
+    4: 4,
+    5: 5,
+    6: 6,
+    7: 7,
+    8: 8,
+    9: 9,
+    T: 10,
+    10: 10,
+    J: 11,
+    Q: 12,
+    K: 13,
+    A: 14,
 };
 
+/**
+ * @param {((suit: Suit, rank: number, opts: MakeCardOpts) => void) | null} mutator
+ * @returns {ChallengeCardSpec[]}
+ */
 function makeStandardCustomDeck(mutator) {
+    /** @type {ChallengeCardSpec[]} */
     const cards = [];
     for (let s = 0; s < SUITS.length; s++) {
         const suit = SUITS[s];
         for (let r = 0; r < RANKS_INFO.length; r++) {
             const rank = RANKS_INFO[r].id;
+            /** @type {MakeCardOpts} */
             const opts = {};
             if (mutator) mutator(suit, rank, opts);
             cards.push({ suit, rank, opts });
@@ -30,8 +60,12 @@ function makeStandardCustomDeck(mutator) {
     return cards;
 }
 
+/**
+ * @returns {ChallengeCardSpec[]}
+ */
 function makeCityDeck() {
     // 15 Minute City: per suit, 4..10 (x1) + J, Q, K (x2) = 52 cards, no A/2/3.
+    /** @type {ChallengeCardSpec[]} */
     const specs = [];
     const rankSeq = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 11, 12, 13];
     for (let s = 0; s < SUITS.length; s++) {
@@ -42,8 +76,12 @@ function makeCityDeck() {
     return specs;
 }
 
+/**
+ * @returns {ChallengeCardSpec[]}
+ */
 function makeMadWorldDeck() {
     // Mad World: per suit, 2..9 = 32 cards (no 10/J/Q/K/A).
+    /** @type {ChallengeCardSpec[]} */
     const specs = [];
     for (let s = 0; s < SUITS.length; s++) {
         for (let rank = 2; rank <= 9; rank++) {
@@ -53,26 +91,17 @@ function makeMadWorldDeck() {
     return specs;
 }
 
+/** @type {readonly ChallengeDef[]} */
 export const CHALLENGE_DEFS = [
     {
         id: "c_omelette_1",
         order: 1,
         name: "The Omelette",
         rules: {
-            custom: [
-                { id: "no_reward" },
-                { id: "no_extra_hand_money" },
-                { id: "no_interest" },
-            ],
+            custom: [{ id: "no_reward" }, { id: "no_extra_hand_money" }, { id: "no_interest" }],
             modifiers: [],
         },
-        jokers: [
-            { id: "j_egg" },
-            { id: "j_egg" },
-            { id: "j_egg" },
-            { id: "j_egg" },
-            { id: "j_egg" },
-        ],
+        jokers: [{ id: "j_egg" }, { id: "j_egg" }, { id: "j_egg" }, { id: "j_egg" }, { id: "j_egg" }],
         consumeables: [],
         vouchers: [],
         deck: { type: "Challenge Deck" },
@@ -180,9 +209,17 @@ export const CHALLENGE_DEFS = [
         deck: { type: "Challenge Deck" },
         restrictions: {
             banned_cards: [
-                "j_gros_michel", "j_ice_cream", "j_cavendish", "j_turtle_bean",
-                "j_ramen", "j_diet_cola", "j_selzer", "j_popcorn",
-                "j_mr_bones", "j_invisible", "j_luchador",
+                "j_gros_michel",
+                "j_ice_cream",
+                "j_cavendish",
+                "j_turtle_bean",
+                "j_ramen",
+                "j_diet_cola",
+                "j_selzer",
+                "j_popcorn",
+                "j_mr_bones",
+                "j_invisible",
+                "j_luchador",
             ],
             banned_tags: [],
             banned_other: ["bl_final_leaf"],
@@ -291,12 +328,30 @@ export const CHALLENGE_DEFS = [
         },
         restrictions: {
             banned_cards: [
-                "c_magician", "c_empress", "c_heirophant", "c_chariot",
-                "c_devil", "c_tower", "c_lovers", "c_incantation", "c_grim", "c_familiar",
-                "p_standard_normal_1", "p_standard_normal_2", "p_standard_normal_3", "p_standard_normal_4",
-                "p_standard_jumbo_1", "p_standard_jumbo_2", "p_standard_mega_1", "p_standard_mega_2",
-                "j_marble", "j_vampire", "j_midas_mask", "j_certificate",
-                "v_magic_trick", "v_illusion",
+                "c_magician",
+                "c_empress",
+                "c_heirophant",
+                "c_chariot",
+                "c_devil",
+                "c_tower",
+                "c_lovers",
+                "c_incantation",
+                "c_grim",
+                "c_familiar",
+                "p_standard_normal_1",
+                "p_standard_normal_2",
+                "p_standard_normal_3",
+                "p_standard_normal_4",
+                "p_standard_jumbo_1",
+                "p_standard_jumbo_2",
+                "p_standard_mega_1",
+                "p_standard_mega_2",
+                "j_marble",
+                "j_vampire",
+                "j_midas_mask",
+                "j_certificate",
+                "v_magic_trick",
+                "v_illusion",
             ],
             banned_tags: ["tag_standard"],
             banned_other: [],
@@ -416,37 +471,58 @@ export const CHALLENGE_DEFS = [
         deck: { type: "Challenge Deck" },
         restrictions: {
             banned_cards: [
-                "c_judgement", "c_wraith", "c_soul", "v_antimatter",
-                "p_buffoon_normal_1", "p_buffoon_normal_2", "p_buffoon_jumbo_1", "p_buffoon_mega_1",
+                "c_judgement",
+                "c_wraith",
+                "c_soul",
+                "v_antimatter",
+                "p_buffoon_normal_1",
+                "p_buffoon_normal_2",
+                "p_buffoon_jumbo_1",
+                "p_buffoon_mega_1",
             ],
             banned_tags: [
-                "tag_rare", "tag_uncommon", "tag_holo", "tag_polychrome",
-                "tag_negative", "tag_foil", "tag_buffoon", "tag_top_up",
+                "tag_rare",
+                "tag_uncommon",
+                "tag_holo",
+                "tag_polychrome",
+                "tag_negative",
+                "tag_foil",
+                "tag_buffoon",
+                "tag_top_up",
             ],
             banned_other: ["bl_final_acorn", "bl_final_heart", "bl_final_leaf"],
         },
     },
 ];
 
+/** @type {Record<string, ChallengeDef>} */
 export const CHALLENGE_BY_ID = Object.create(null);
 for (let i = 0; i < CHALLENGE_DEFS.length; i++) {
     CHALLENGE_BY_ID[CHALLENGE_DEFS[i].id] = CHALLENGE_DEFS[i];
 }
 
+/**
+ * @param {ChallengeDef | null | undefined} challengeDef
+ * @param {() => number} nextSortId
+ * @returns {Card[]}
+ */
 export function buildChallengeDeck(challengeDef, nextSortId) {
-    const specs = (challengeDef && challengeDef.deck && challengeDef.deck.customCards)
-        ? challengeDef.deck.customCards
-        : makeStandardCustomDeck(null);
+    const specs =
+        challengeDef && challengeDef.deck && challengeDef.deck.customCards
+            ? challengeDef.deck.customCards
+            : makeStandardCustomDeck(null);
+    /** @type {Card[]} */
     const out = [];
     for (let i = 0; i < specs.length; i++) {
         const sp = specs[i];
-        const suit = SUIT_BY_CODE[sp.suit] || sp.suit;
-        const rank = RANK_BY_CODE[sp.rank] || sp.rank;
+        const suit = /** @type {Suit} */ (SUIT_BY_CODE[sp.suit] || sp.suit);
+        const rank = Number(RANK_BY_CODE[String(sp.rank)] || sp.rank);
         out.push(makeCard(rank, suit, nextSortId(), sp.opts));
     }
     return out;
 }
 
+/** @type {Record<string, string>} */
 const FALLBACK_RULE_TEXT_EN = {
     ch_c_no_reward: "Blinds give no reward money",
     ch_c_no_reward_specific: "#1# Blinds give no reward money",
@@ -471,14 +547,26 @@ const FALLBACK_RULE_TEXT_EN = {
     ch_m_hand_size: "#1# hand size",
 };
 
-export function formatChallengeRuleText(rule, isCustom, locRuleMap, isEn) {
+/**
+ * @param {ChallengeRuleSpec} rule
+ * @param {boolean} isCustom
+ * @param {Record<string, ChallengeRuleLocEntry> | null | undefined} locRuleMap
+ * @returns {string}
+ */
+export function formatChallengeRuleText(rule, isCustom, locRuleMap) {
     const key = (isCustom ? "ch_c_" : "ch_m_") + rule.id;
+    /** @type {string | null} */
     let raw = null;
     if (locRuleMap && locRuleMap[key]) {
         const entry = locRuleMap[key];
-        const arr = isEn
-            ? (entry.en || entry.text_en || entry.desc_en)
-            : (entry.pt || entry.text || entry.desc);
+        /** @type {readonly string[] | undefined} */
+        let arr;
+        if (Array.isArray(entry)) {
+            arr = entry;
+        } else {
+            const obj = /** @type {import("./contracts.js").ChallengeRuleLocObject} */ (entry);
+            arr = obj.en || obj.text || obj.desc;
+        }
         if (arr && arr.length > 0) raw = arr.join(" ");
     }
     if (!raw) raw = FALLBACK_RULE_TEXT_EN[key] || rule.id;

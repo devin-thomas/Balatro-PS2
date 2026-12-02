@@ -28,7 +28,11 @@ test("all 120 deck x stake start states match sim/core bit-for-bit", () => {
         assert.equal(run.consumableSlots, g.consumable_slots, `${label} consumable_slots`);
         assert.equal(run.startingDeckSize, g.starting_deck_size, `${label} starting_deck_size`);
         assert.equal(run.noInterest, g.no_interest, `${label} no_interest`);
-        assert.deepEqual([run.moneyPerHand, run.moneyPerDiscard], g.money_per_hand_discard, `${label} money_per_hand_discard`);
+        assert.deepEqual(
+            [run.moneyPerHand, run.moneyPerDiscard],
+            g.money_per_hand_discard,
+            `${label} money_per_hand_discard`
+        );
         assert.equal(run.anteScaling, g.ante_scaling, `${label} ante_scaling`);
         assert.equal(run.shopJokerMax, g.shop_joker_max, `${label} shop_joker_max`);
         assert.deepEqual(
@@ -36,8 +40,16 @@ test("all 120 deck x stake start states match sim/core bit-for-bit", () => {
             g.shop_rates,
             `${label} shop_rates`
         );
-        assert.deepEqual(Object.keys(run.usedVouchers).sort(), g.used_vouchers.slice().sort(), `${label} used_vouchers`);
-        assert.deepEqual(run.consumables.map(c => c.id), g.consumables, `${label} consumables`);
+        assert.deepEqual(
+            Object.keys(run.usedVouchers).sort(),
+            g.used_vouchers.slice().sort(),
+            `${label} used_vouchers`
+        );
+        assert.deepEqual(
+            run.consumables.map((c) => c.id),
+            g.consumables,
+            `${label} consumables`
+        );
         assert.equal(run.currentVoucher, g.current_voucher, `${label} current_voucher`);
         assert.deepEqual([run.blindTagSmall, run.blindTagBig], g.blind_tags, `${label} blind_tags`);
         assert.equal(run.bossChoice, g.boss, `${label} boss`);
@@ -47,7 +59,11 @@ test("all 120 deck x stake start states match sim/core bit-for-bit", () => {
         assert.equal(run.blindRequirement(BLIND_BY_ID["bl_big"], 1), g.big_req_a1, `${label} big_req_a1`);
 
         for (let a = 1; a <= 10; a++) {
-            assert.equal(getBlindAmountAt(a, run.stakeMods.scaling), g.blind_amounts_1_10[a - 1], `${label} blind_amt a=${a}`);
+            assert.equal(
+                getBlindAmountAt(a, run.stakeMods.scaling),
+                g.blind_amounts_1_10[a - 1],
+                `${label} blind_amt a=${a}`
+            );
         }
 
         assert.equal(run.deck.length, g.deck_cards.length, `${label} deck len`);

@@ -1,151 +1,46 @@
 import { runBrowserIsoPipeline } from "./builder.js";
 
-const I18N = {
-    PT: {
-        blindTitle: "PlayStation 2 Edition",
-        targetCaption: "Resolução & Alvo",
-        rewardCaption: "para rodar a 60 FPS $$$",
-        isoSizeLine1: "Tamanho",
-        isoSizeLine2: "da ISO",
-        statusReady: "Pronto na Mesa",
-        statusBuilding: "Compilando ISO",
-        statusDone: "ISO Finalizada!",
-        chipsLabel: "VRAM GS",
-        multLabel: "TAXA",
-        langBtnTop: "Idioma",
-        themeBtnTop: "Mesa",
-        themeFelt: "Verde",
-        themeBoss: "Boss",
-        jokersStat: "Curingas",
-        decksStat: "Baralhos",
-        anteStat: "Aposta",
-        verStat: "Build",
-        card1Title: "Atlas HD",
-        card1TipTitle: "Curingas 34x50 & Cartas 50x68",
-        card1TipBody: "Reempacota os 150 Curingas em grade 15x10 com filtro UnsharpMask para caber nos 4 MB de VRAM do PS2.",
-        card2Title: "Áudio .ADP",
-        card2TipTitle: "Streaming SPU2 4-bit ADPCM",
-        card2TipBody: "Converte os arquivos .ogg direto no navegador via WebAudio para blocos ADPCM nativos do PS2.",
-        card3Title: "60 FPS",
-        card3TipTitle: "PCSX2 & PS2 Real (OPL)",
-        card3TipBody: "Engine escrita sob medida para o Emotion Engine, mantendo 60 quadros por segundo estáveis na mesa.",
-        card4Title: "Zero Risco",
-        card4TipTitle: "Processamento 100% no Navegador",
-        card4TipBody: "Nenhum arquivo proprietário é hospedado ou enviado para servidores. Sua ISO é montada localmente na RAM.",
-        repoCardTitle: "Código",
-        relCardTitle: "Builder ZIP",
-        mainHeading: "CRIADOR DE ISO - BALATRO PLAYSTATION 2",
-        mainSub: "Transforme o seu Balatro.exe original da Steam em um disco de PlayStation 2 pronto para PCSX2 ou OPL - direto no navegador, sem instalar Python nem FFmpeg.",
-        steamPathLabel: "Pasta padrão da Steam:",
-        copyPathBtn: "Copiar Caminho",
-        copiedBtn: "Copiado!",
-        dropTitle: "Arraste o seu Balatro.exe aqui na mesa",
-        dropDesc: "Ou clique para escolher o arquivo Balatro.exe (da pasta da Steam) no seu computador ou celular.",
-        pickFileBtn: "Selecionar Balatro.exe",
-        downloadAgainBtn: "Baixar Balatro_PS2.iso Novamente",
-        ctrlCrossTitle: "Marcar / Comprar",
-        ctrlCrossSub: "Seleciona até 5 cartas ou compra item",
-        ctrlSquareTitle: "Jogar Mão / Loja",
-        ctrlSquareSub: "Pontua a mão ou atualiza a loja ($5)",
-        ctrlCircleTitle: "Descartar / Vender",
-        ctrlCircleSub: "Descarta cartas ou vende Curinga",
-        ctrlTriTitle: "Ordenar / Avançar",
-        ctrlTriSub: "Alterna Valor/Naipe ou fecha a loja",
-        ctrlL1Title: "Curingas & Tarô",
-        ctrlL1Sub: "Navega nos slots do topo para usar/mover",
-        ctrlR2Title: "Info da Run",
-        ctrlR2Sub: "Consulta níveis das mãos de pôquer",
-        barSelect: "Selecionar Balatro.exe",
-        barGenerate: "Gerar Balatro_PS2.iso",
-        barCrt: "Alternar Mesa / Boss",
-        barLang: "PT-BR / EN-US",
-        legalFooter: "Fan-port não-oficial por BruxinCore • Exige cópia original de Balatro (LocalThunk / Playstack)"
-    },
-    EN: {
-        blindTitle: "PlayStation 2 Edition",
-        targetCaption: "Resolution & Target",
-        rewardCaption: "locked at 60 FPS $$$",
-        isoSizeLine1: "Output",
-        isoSizeLine2: "ISO Size",
-        statusReady: "Ready on Table",
-        statusBuilding: "Building ISO...",
-        statusDone: "ISO Completed!",
-        chipsLabel: "GS VRAM",
-        multLabel: "FPS",
-        langBtnTop: "Language",
-        themeBtnTop: "Table",
-        themeFelt: "Felt",
-        themeBoss: "Boss",
-        jokersStat: "Jokers",
-        decksStat: "Decks",
-        anteStat: "Ante",
-        verStat: "Build",
-        card1Title: "HD Atlas",
-        card1TipTitle: "34x50 Jokers & 50x68 Cards",
-        card1TipBody: "Repacks all 150 Jokers into a 15x10 unsharp-masked sheet fitting inside a single 512x512 GS VRAM buffer.",
-        card2Title: "SPU2 .ADP",
-        card2TipTitle: "4-bit SPU2 Hardware ADPCM",
-        card2TipBody: "Decodes .ogg audio in your browser via WebAudio and encodes native PS2 SPU2 ADPCM hardware streams.",
-        card3Title: "60 FPS",
-        card3TipTitle: "PCSX2 & Retail PS2 (OPL)",
-        card3TipBody: "Custom PlayStation 2 engine built for the MIPS R5900 Emotion Engine at a locked 60 frames per second.",
-        card4Title: "Zero Risk",
-        card4TipTitle: "100% Client-Side Browser Build",
-        card4TipBody: "Zero proprietary assets are hosted or uploaded. Your ISO is mastered locally inside your browser RAM.",
-        repoCardTitle: "Source",
-        relCardTitle: "Builder ZIP",
-        mainHeading: "BALATRO PLAYSTATION 2 - WEB ISO BUILDER",
-        mainSub: "Convert your legal Steam Balatro.exe into a bootable PlayStation 2 disc image for PCSX2 or OPL - directly in your browser, with zero Python or FFmpeg setup.",
-        steamPathLabel: "Default Steam folder:",
-        copyPathBtn: "Copy Steam Path",
-        copiedBtn: "Copied!",
-        dropTitle: "Drop your Balatro.exe onto the table",
-        dropDesc: "Or click below to pick Balatro.exe (from your Steam folder) on your PC or Android device.",
-        pickFileBtn: "Select Balatro.exe",
-        downloadAgainBtn: "Download Balatro_PS2.iso Again",
-        ctrlCrossTitle: "Select / Buy",
-        ctrlCrossSub: "Select up to 5 cards or buy shop item",
-        ctrlSquareTitle: "Play Hand / Reroll",
-        ctrlSquareSub: "Score selected hand or reroll shop ($5)",
-        ctrlCircleTitle: "Discard / Sell",
-        ctrlCircleSub: "Discard selected cards or sell Joker",
-        ctrlTriTitle: "Sort / Next Round",
-        ctrlTriSub: "Toggle Rank/Suit sort or leave shop",
-        ctrlL1Title: "Jokers & Tarot",
-        ctrlL1Sub: "Focus top trays to reorder, use, or sell",
-        ctrlR2Title: "Run Info",
-        ctrlR2Sub: "View poker hand levels and stats",
-        barSelect: "Select Balatro.exe",
-        barGenerate: "Build Balatro_PS2.iso",
-        barCrt: "Toggle Felt / Boss",
-        barLang: "PT-BR / EN-US",
-        legalFooter: "Unofficial fan-port by BruxinCore • Requires a legal copy of Balatro (LocalThunk / Playstack)"
-    }
-};
-
-let currentLang = "PT";
+/** @type {boolean} */
 let isBossTheme = false;
+
+/** @type {Uint8Array | null} */
 let lastGeneratedIsoBytes = null;
 
-function applyTranslations() {
-    const dict = I18N[currentLang];
-    document.documentElement.lang = currentLang === "EN" ? "en" : "pt-BR";
-    document.getElementById("lang-indicator").textContent = currentLang === "EN" ? "EN-US" : "PT-BR";
-    document.getElementById("theme-indicator").textContent = isBossTheme ? dict.themeBoss : dict.themeFelt;
-
-    const nodes = document.querySelectorAll("[data-i18n]");
-    for (const el of nodes) {
-        const key = el.getAttribute("data-i18n");
-        if (dict[key]) {
-            el.textContent = dict[key];
-        }
+/**
+ * Queries a required DOM element by ID and throws if missing.
+ * @template {HTMLElement} T
+ * @param {string} id
+ * @returns {T}
+ */
+function getRequiredEl(id) {
+    const el = document.getElementById(id);
+    if (!el) {
+        throw new Error(`Missing required element #${id}`);
     }
+    return /** @type {T} */ (el);
 }
 
+/**
+ * Updates the theme indicator label to match the active table theme.
+ * @returns {void}
+ */
+function updateThemeIndicator() {
+    getRequiredEl("theme-indicator").textContent = isBossTheme ? "Boss" : "Felt";
+}
+
+/**
+ * Initializes the WebGL Balatro swirl shader background and returns a redraw hook.
+ * Draws a single static frame when `prefers-reduced-motion: reduce` is active.
+ * @returns {() => void} Redraw callback for theme updates under reduced motion.
+ */
 function initWebGlSwirlBackground() {
-    const canvas = document.getElementById("bg-canvas");
-    const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
-    if (!gl) return;
+    const canvas = /** @type {HTMLCanvasElement} */ (getRequiredEl("bg-canvas"));
+    const gl = /** @type {WebGLRenderingContext | null} */ (
+        canvas.getContext("webgl") || canvas.getContext("experimental-webgl")
+    );
+    if (!gl) {
+        return () => {};
+    }
 
     const vsSource = `
         attribute vec2 a_pos;
@@ -191,16 +86,29 @@ function initWebGlSwirlBackground() {
         }
     `;
 
+    /**
+     * Compiles a WebGL shader stage.
+     * @param {number} type
+     * @param {string} src
+     * @returns {WebGLShader | null}
+     */
     function compileShader(type, src) {
+        if (!gl) return null;
         const sh = gl.createShader(type);
+        if (!sh) return null;
         gl.shaderSource(sh, src);
         gl.compileShader(sh);
         return sh;
     }
 
     const prog = gl.createProgram();
-    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSource));
-    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSource));
+    const vs = compileShader(gl.VERTEX_SHADER, vsSource);
+    const fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
+    if (!prog || !vs || !fs) {
+        return () => {};
+    }
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
     gl.linkProgram(prog);
     gl.useProgram(prog);
 
@@ -220,26 +128,24 @@ function initWebGlSwirlBackground() {
     const uSpin = gl.getUniformLocation(prog, "u_spin");
     const uContrast = gl.getUniformLocation(prog, "u_contrast");
 
-    function resize() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-        canvas.width = Math.floor(window.innerWidth * dpr);
-        canvas.height = Math.floor(window.innerHeight * dpr);
-        gl.viewport(0, 0, canvas.width, canvas.height);
-    }
-    window.addEventListener("resize", resize);
-    resize();
-
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduceMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let startTs = performance.now();
+    let rafId = 0;
 
-    function render(now) {
-        const elapsed = reducedMotion.matches ? 12.0 : (now - startTs) * 0.00055;
+    /**
+     * Renders a single frame of the swirl shader.
+     * @param {number} now
+     * @returns {void}
+     */
+    function drawFrame(now) {
+        if (!gl) return;
+        const elapsed = reduceMotionQuery.matches ? 12.0 : (now - startTs) * 0.00055;
         gl.uniform2f(uRes, canvas.width, canvas.height);
         gl.uniform1f(uTime, elapsed);
         if (isBossTheme) {
             gl.uniform3f(uC1, 0.68, 0.19, 0.25);
             gl.uniform3f(uC2, 0.32, 0.11, 0.23);
-            gl.uniform3f(uC3, 0.10, 0.05, 0.09);
+            gl.uniform3f(uC3, 0.1, 0.05, 0.09);
             gl.uniform1f(uSpin, 0.58);
             gl.uniform1f(uContrast, 2.05);
         } else {
@@ -250,13 +156,74 @@ function initWebGlSwirlBackground() {
             gl.uniform1f(uContrast, 1.85);
         }
         gl.drawArrays(gl.TRIANGLES, 0, 6);
-        requestAnimationFrame(render);
     }
-    requestAnimationFrame(render);
+
+    /**
+     * Animation loop step when motion is enabled.
+     * @param {number} now
+     * @returns {void}
+     */
+    function tick(now) {
+        rafId = 0;
+        drawFrame(now);
+        if (!reduceMotionQuery.matches) {
+            rafId = requestAnimationFrame(tick);
+        }
+    }
+
+    /**
+     * Syncs rendering mode with the current `prefers-reduced-motion` state.
+     * @returns {void}
+     */
+    function syncMotionMode() {
+        if (rafId !== 0) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+        }
+        if (reduceMotionQuery.matches) {
+            drawFrame(performance.now());
+        } else {
+            startTs = performance.now();
+            rafId = requestAnimationFrame(tick);
+        }
+    }
+
+    /**
+     * Resizes the WebGL viewport to match window dimensions.
+     * @returns {void}
+     */
+    function resize() {
+        if (!gl) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        if (reduceMotionQuery.matches) {
+            drawFrame(performance.now());
+        }
+    }
+
+    window.addEventListener("resize", resize);
+    reduceMotionQuery.addEventListener("change", syncMotionMode);
+    resize();
+    syncMotionMode();
+
+    return () => {
+        if (reduceMotionQuery.matches) {
+            drawFrame(performance.now());
+        }
+    };
 }
 
+/**
+ * Triggers a browser file download for the generated ISO image.
+ * @param {Uint8Array} isoBytes
+ * @returns {void}
+ */
 function triggerIsoDownload(isoBytes) {
-    const blob = new Blob([isoBytes], { type: "application/octet-stream" });
+    const buffer = new ArrayBuffer(isoBytes.byteLength);
+    new Uint8Array(buffer).set(isoBytes);
+    const blob = new Blob([buffer], { type: "application/octet-stream" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -267,25 +234,32 @@ function triggerIsoDownload(isoBytes) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
+/**
+ * Runs the client-side ISO conversion pipeline for the selected Balatro archive.
+ * @param {File} file
+ * @returns {Promise<void>}
+ */
 async function handleSelectedFile(file) {
     if (!file) return;
-    const pipelineBox = document.getElementById("pipeline-box");
-    const progressEl = document.getElementById("iso-progress");
-    const stageLabel = document.getElementById("progress-stage-label");
-    const pctLabel = document.getElementById("progress-percent");
-    const statusHand = document.getElementById("hud-status-hand");
-    const btnAgain = document.getElementById("btn-download-again");
+    const pipelineBox = getRequiredEl("pipeline-box");
+    const progressEl = /** @type {HTMLProgressElement} */ (getRequiredEl("iso-progress"));
+    const stageLabel = getRequiredEl("progress-stage-label");
+    const pctLabel = getRequiredEl("progress-percent");
+    const statusHand = getRequiredEl("hud-status-hand");
+    const statusLvl = getRequiredEl("hud-status-lvl");
+    const btnAgain = getRequiredEl("btn-download-again");
 
     pipelineBox.hidden = false;
     btnAgain.hidden = true;
     progressEl.removeAttribute("value");
-    statusHand.textContent = I18N[currentLang].statusBuilding;
+    statusHand.textContent = "Building ISO...";
 
+    /** @type {Record<string, string>} */
     const previewMap = {
         "deck_0.png": "prev-deck",
         "jokers.png": "prev-jokers",
         "blinds.png": "prev-blinds",
-        "bg_swirl.png": "prev-swirl"
+        "bg_swirl.png": "prev-swirl",
     };
 
     try {
@@ -295,43 +269,46 @@ async function handleSelectedFile(file) {
                 progressEl.value = pct;
                 pctLabel.textContent = `${pct}%`;
                 stageLabel.textContent = `[${stageNum}/5] ${message}`;
-                document.getElementById("hud-status-lvl").textContent = `nv.${stageNum}`;
+                statusLvl.textContent = `lvl.${stageNum}`;
             },
             onPreview(name, sourceCanvas) {
                 const targetId = previewMap[name];
                 if (!targetId) return;
-                const wrap = document.getElementById(targetId);
+                const wrap = getRequiredEl(targetId);
                 wrap.innerHTML = "";
                 const clone = document.createElement("canvas");
                 clone.width = sourceCanvas.width;
                 clone.height = sourceCanvas.height;
-                clone.getContext("2d").drawImage(sourceCanvas, 0, 0);
+                const cloneCtx = clone.getContext("2d");
+                if (cloneCtx) {
+                    cloneCtx.drawImage(sourceCanvas, 0, 0);
+                }
                 wrap.appendChild(clone);
-            }
+            },
         });
 
         lastGeneratedIsoBytes = isoBytes;
         const sizeMb = (isoBytes.byteLength / (1024 * 1024)).toFixed(1);
-        document.getElementById("hud-iso-size").textContent = `${sizeMb} MB`;
-        statusHand.textContent = I18N[currentLang].statusDone;
+        getRequiredEl("hud-iso-size").textContent = `${sizeMb} MB`;
+        statusHand.textContent = "ISO Completed!";
         btnAgain.hidden = false;
         triggerIsoDownload(isoBytes);
     } catch (err) {
         progressEl.value = 0;
-        pctLabel.textContent = "ERRO";
-        stageLabel.textContent = err.message || String(err);
-        statusHand.textContent = I18N[currentLang].statusReady;
+        pctLabel.textContent = "ERROR";
+        stageLabel.textContent = err instanceof Error ? err.message : String(err);
+        statusHand.textContent = "Ready on Table";
     }
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-    initWebGlSwirlBackground();
-    applyTranslations();
+    const redrawSwirlOnce = initWebGlSwirlBackground();
+    updateThemeIndicator();
 
-    const fileInput = document.getElementById("file-input");
-    const dropZone = document.getElementById("drop-zone");
-    const pickBtn = document.getElementById("btn-pick-file");
-    const againBtn = document.getElementById("btn-download-again");
+    const fileInput = /** @type {HTMLInputElement} */ (getRequiredEl("file-input"));
+    const dropZone = getRequiredEl("drop-zone");
+    const pickBtn = getRequiredEl("btn-pick-file");
+    const againBtn = getRequiredEl("btn-download-again");
 
     pickBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -351,7 +328,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
     fileInput.addEventListener("change", () => {
         if (fileInput.files && fileInput.files[0]) {
-            handleSelectedFile(fileInput.files[0]);
+            void handleSelectedFile(fileInput.files[0]);
         }
     });
 
@@ -368,7 +345,7 @@ window.addEventListener("DOMContentLoaded", () => {
         e.preventDefault();
         dropZone.classList.remove("is-dragover");
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-            handleSelectedFile(e.dataTransfer.files[0]);
+            void handleSelectedFile(e.dataTransfer.files[0]);
         }
     });
 
@@ -379,26 +356,22 @@ window.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    document.getElementById("btn-toggle-lang").addEventListener("click", () => {
-        currentLang = currentLang === "PT" ? "EN" : "PT";
-        applyTranslations();
-    });
-
-    document.getElementById("btn-toggle-theme").addEventListener("click", () => {
+    getRequiredEl("btn-toggle-theme").addEventListener("click", () => {
         isBossTheme = !isBossTheme;
-        document.getElementById("hud-blind-panel").classList.toggle("is-boss", isBossTheme);
-        applyTranslations();
+        getRequiredEl("hud-blind-panel").classList.toggle("is-boss", isBossTheme);
+        updateThemeIndicator();
+        redrawSwirlOnce();
     });
 
-    document.getElementById("btn-copy-steam").addEventListener("click", async () => {
-        const pathTxt = document.getElementById("steam-path-code").textContent;
+    getRequiredEl("btn-copy-steam").addEventListener("click", async () => {
+        const pathTxt = getRequiredEl("steam-path-code").textContent || "";
         try {
             await navigator.clipboard.writeText(pathTxt);
-            const btnTxt = document.getElementById("copy-btn-text");
-            btnTxt.textContent = I18N[currentLang].copiedBtn;
+            const btnTxt = getRequiredEl("copy-btn-text");
+            btnTxt.textContent = "Copied!";
             setTimeout(() => {
-                btnTxt.textContent = I18N[currentLang].copyPathBtn;
+                btnTxt.textContent = "Copy Steam Path";
             }, 1800);
-        } catch (_) {}
+        } catch (_err) {}
     });
 });

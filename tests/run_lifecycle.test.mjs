@@ -30,6 +30,7 @@ test("Black/Orange/Gold stake rules: Eternal sell block & Ankh survival, Perisha
         runGold.endRound();
         if (r === 1) {
             // 27 - 3 rent = 24 -> interest = 4 (not 5!)
+            assert.ok(runGold.evalBreakdown);
             assert.equal(runGold.evalBreakdown.interestDollars, 4, "rental must deduct before interest calculation");
         }
         runGold.cashOut();
@@ -60,14 +61,31 @@ test("Skip tags (Double Tag + Orbital/Economy) and Arcana pack hand dealing + ta
     run.endRound();
     run.cashOut();
     const deckBeforePack = run.deck.length;
+    assert.ok(run.shop);
     run.shop.packs[1].id = "p_arcana_normal_1";
     assert.equal(run.buyPack(1).ok, true);
     assert.equal(run.state, "PACK_OPEN");
+    assert.ok(run.pack);
     assert.equal(run.pack.handDealt, true);
     assert.equal(run.hand.length, run.handSize);
 
     // Replace pack item 0 with Hanged Man and use on [0, 1]
-    run.pack.items[0] = { packType: "Consumable", item: { id: "c_hanged_man", name: "The Hanged Man", set: "Tarot", cost: 3, gx: 0, gy: 0 } };
+    run.pack.items[0] = {
+        packType: "Consumable",
+        item: {
+            uid: 999,
+            sortId: 999,
+            id: "c_hanged_man",
+            name: "The Hanged Man",
+            set: "Tarot",
+            cost: 3,
+            handType: null,
+            negative: false,
+            extraValue: 0,
+            gx: 0,
+            gy: 0,
+        },
+    };
     assert.equal(run.pickPackItem(0, [0, 1]).ok, true);
     assert.equal(run.state, "SHOP");
     assert.equal(run.destroyedCards.length, 2);
