@@ -970,7 +970,7 @@ function getPokerHandInfo(hand, mods) {
     return { handType: "High Card", scoring: [], pokerHands };
 }
 
-// ---- src/engine/jokers.js ----
+// ---- src/engine/jokers/common.js ----
 function createJokerInstance(jokerId, sortId, opts) {
     const o = opts || {};
     const meta = JOKER_BY_ID[jokerId];
@@ -1122,76 +1122,50 @@ function applyPlayingCardsAdded(jokers, count) {
         }
     }
 }
-function runSettingBlindHooks(jokers, env, out, rng) {
-    const sliced = Object.create(null);
+function swashbucklerMult(jokers, ownIdx, discountPercent) {
+    let sum = 0;
     for (let i = 0; i < jokers.length; i++) {
-        const res = resolveEffectiveJoker(jokers, i);
-        if (!res) continue;
-        const target = jokers[res.idx];
-        const bp = res.blueprint;
-        if (sliced[target.sortId]) continue;
-        const rootSliced = !!sliced[jokers[i].sortId];
-        if (target.id === "j_chicot" && !bp && env.blindIsBoss) {
-            out.events.push({ type: "disable_boss" });
-        } else if (target.id === "j_madness" && !bp && !env.blindIsBoss) {
-            target.state.xMult += 0.5;
-            const cand = [];
-            for (let k = 0; k < jokers.length; k++) {
-                const jk = jokers[k];
-                if (jk.sortId !== target.sortId && !jk.eternal && !sliced[jk.sortId]) {
-                    cand.push(jk.sortId);
-                }
-            }
-            if (cand.length > 0) {
-                cand.sort((a, b) => a - b);
-                const pick = cand[rng.randomRange("madness", 1, cand.length) - 1];
-                if (!rootSliced) {
-                    sliced[pick] = true;
-                    out.events.push({ type: "destroy_joker", sortId: pick });
-                }
-            }
-        } else if (target.id === "j_burglar" && !rootSliced) {
-            out.events.push({ type: "burglar" });
-        } else if (target.id === "j_riff_raff" && !rootSliced && jokers.length + out.jokerBuffer < env.jokerSlots) {
-            const count = Math.min(2, env.jokerSlots - (jokers.length + out.jokerBuffer));
-            if (count > 0) {
-                out.jokerBuffer += count;
-                out.events.push({ type: "create_jokers", count });
-            }
-        } else if (
-            target.id === "j_cartomancer" &&
-            !rootSliced &&
-            env.consumablesLen + out.consumableBuffer < env.consumableSlots
-        ) {
-            out.consumableBuffer += 1;
-            out.events.push({ type: "create_consumable", set: "Tarot", append: "car" });
-        } else if (target.id === "j_ceremonial" && !bp) {
-            if (res.idx + 1 < jokers.length) {
-                const victim = jokers[res.idx + 1];
-                if (!victim.eternal && !sliced[victim.sortId]) {
-                    sliced[victim.sortId] = true;
-                    out.jokerBuffer -= 1;
-                    const sc = jokerSellCost(victim, env.discountPercent);
-                    target.state.mult += 2 * sc;
-                    out.events.push({ type: "destroy_joker", sortId: victim.sortId });
-                }
-            }
-        } else if (target.id === "j_marble" && !rootSliced) {
-            out.events.push({ type: "create_marble_stone" });
-            applyPlayingCardsAdded(jokers, 1);
-        }
+        if (i !== ownIdx) sum += jokerSellCost(jokers[i], discountPercent);
     }
+    return sum;
 }
-function runFirstHandDrawnHooks(jokers, out) {
-    for (let i = 0; i < jokers.length; i++) {
-        const res = resolveEffectiveJoker(jokers, i);
-        if (!res) continue;
-        if (jokers[res.idx].id === "j_certificate") {
-            out.events.push({ type: "create_certificate" });
-            applyPlayingCardsAdded(jokers, 1);
-        }
+function getJokerDynamicHint(j, run) {
+    if (!j) return "";
+    const s = j.state;
+    if (j.id === "j_todo_list") return "Hand: " + s.toDoHand;
+    if (j.id === "j_stencil" && run) {
+        let st = 0;
+        for (let i = 0; i < run.jokers.length; i++) if (run.jokers[i].id === "j_stencil") st++;
+        const x = Math.max(1, run.jokerSlots - run.jokers.length + st);
+        return "X" + x + " Mult";
     }
+    if (j.id === "j_throwback" && run) return "X" + (1 + run.skips * 0.25).toFixed(2) + " Mult";
+    if (j.id === "j_swashbuckler" && run) {
+        const idx = run.jokers.indexOf(j);
+        return "+" + swashbucklerMult(run.jokers, idx, run.discountPercent || 0) + " Mult";
+    }
+    if (j.id === "j_invisible") return Math.floor(s.extra) + "/2 rounds";
+    if (j.id === "j_yorick") return Math.floor(s.extra) + " discards left (X" + s.xMult + ")";
+    if (j.id === "j_caino") return "X" + s.extra.toFixed(1) + " Mult";
+    if (j.id === "j_rocket") return "+$" + Math.floor(s.extra);
+    if (j.id === "j_turtle_bean") return "+" + Math.floor(s.extra) + " hand size";
+    if (j.id === "j_selzer") return Math.floor(s.extra) + " hands left";
+    if (j.id === "j_loyalty_card" && run) {
+        const n = (run.handsPlayedTotal || 0) - j.handsAtCreate;
+        const rem = (((4 - n) % 6) + 6) % 6;
+        return rem === 0 ? "Active next!" : rem + " hands left";
+    }
+    if (j.id === "j_idol" && run) return run.idolRank + " of " + run.idolSuit;
+    if (j.id === "j_mail" && run) return "Rank: " + run.mailCardId;
+    if (j.id === "j_ancient" && run && run.ancientSuit) return "Suit: " + run.ancientSuit;
+    if (j.id === "j_castle" && run) return "+" + s.chips + " Chips (" + run.castleSuit + ")";
+    if (s.xMult > 1.0 && !JOKER_TYPED_HAND[j.id]) return "X" + Number(s.xMult.toFixed(2)) + " Mult";
+    if (s.mult > 0) return "+" + s.mult + " Mult";
+    if (s.chips > 0) return "+" + s.chips + " Chips";
+    return "";
 }
+
+// ---- src/engine/jokers/card_hooks.js ----
 function runBeforeHandHooks(jokers, ctx, env, out, dollarsRef, rng, levelUpFn, redebuffFn) {
     const pareidolia = findJoker(jokers, "j_pareidolia");
     const smeared = findJoker(jokers, "j_smeared");
@@ -1501,13 +1475,8 @@ function getHeldCardRepetitions(jokers, hasEffects) {
     }
     return reps;
 }
-function swashbucklerMult(jokers, ownIdx, discountPercent) {
-    let sum = 0;
-    for (let i = 0; i < jokers.length; i++) {
-        if (i !== ownIdx) sum += jokerSellCost(jokers[i], discountPercent);
-    }
-    return sum;
-}
+
+// ---- src/engine/jokers/area_hooks.js ----
 function liveJokerXMult(jokers, idx, env) {
     const j = jokers[idx];
     if (j.id === "j_throwback") return 1.0 + env.skips * 0.25;
@@ -1896,6 +1865,78 @@ function runJokerAreaPhase(jokers, ctx, handsTable, blindTriggered, env, out, do
         }
     }
 }
+
+// ---- src/engine/jokers/lifecycle_hooks.js ----
+function runSettingBlindHooks(jokers, env, out, rng) {
+    const sliced = Object.create(null);
+    for (let i = 0; i < jokers.length; i++) {
+        const res = resolveEffectiveJoker(jokers, i);
+        if (!res) continue;
+        const target = jokers[res.idx];
+        const bp = res.blueprint;
+        if (sliced[target.sortId]) continue;
+        const rootSliced = !!sliced[jokers[i].sortId];
+        if (target.id === "j_chicot" && !bp && env.blindIsBoss) {
+            out.events.push({ type: "disable_boss" });
+        } else if (target.id === "j_madness" && !bp && !env.blindIsBoss) {
+            target.state.xMult += 0.5;
+            const cand = [];
+            for (let k = 0; k < jokers.length; k++) {
+                const jk = jokers[k];
+                if (jk.sortId !== target.sortId && !jk.eternal && !sliced[jk.sortId]) {
+                    cand.push(jk.sortId);
+                }
+            }
+            if (cand.length > 0) {
+                cand.sort((a, b) => a - b);
+                const pick = cand[rng.randomRange("madness", 1, cand.length) - 1];
+                if (!rootSliced) {
+                    sliced[pick] = true;
+                    out.events.push({ type: "destroy_joker", sortId: pick });
+                }
+            }
+        } else if (target.id === "j_burglar" && !rootSliced) {
+            out.events.push({ type: "burglar" });
+        } else if (target.id === "j_riff_raff" && !rootSliced && jokers.length + out.jokerBuffer < env.jokerSlots) {
+            const count = Math.min(2, env.jokerSlots - (jokers.length + out.jokerBuffer));
+            if (count > 0) {
+                out.jokerBuffer += count;
+                out.events.push({ type: "create_jokers", count });
+            }
+        } else if (
+            target.id === "j_cartomancer" &&
+            !rootSliced &&
+            env.consumablesLen + out.consumableBuffer < env.consumableSlots
+        ) {
+            out.consumableBuffer += 1;
+            out.events.push({ type: "create_consumable", set: "Tarot", append: "car" });
+        } else if (target.id === "j_ceremonial" && !bp) {
+            if (res.idx + 1 < jokers.length) {
+                const victim = jokers[res.idx + 1];
+                if (!victim.eternal && !sliced[victim.sortId]) {
+                    sliced[victim.sortId] = true;
+                    out.jokerBuffer -= 1;
+                    const sc = jokerSellCost(victim, env.discountPercent);
+                    target.state.mult += 2 * sc;
+                    out.events.push({ type: "destroy_joker", sortId: victim.sortId });
+                }
+            }
+        } else if (target.id === "j_marble" && !rootSliced) {
+            out.events.push({ type: "create_marble_stone" });
+            applyPlayingCardsAdded(jokers, 1);
+        }
+    }
+}
+function runFirstHandDrawnHooks(jokers, out) {
+    for (let i = 0; i < jokers.length; i++) {
+        const res = resolveEffectiveJoker(jokers, i);
+        if (!res) continue;
+        if (jokers[res.idx].id === "j_certificate") {
+            out.events.push({ type: "create_certificate" });
+            applyPlayingCardsAdded(jokers, 1);
+        }
+    }
+}
 function checkJokerDestroysCard(jokers, fullHand, env, out) {
     for (let i = 0; i < jokers.length; i++) {
         const res = resolveEffectiveJoker(jokers, i);
@@ -2098,41 +2139,6 @@ function getJokerDollarBonus(jokers, env) {
         }
     }
     return total;
-}
-function getJokerDynamicHint(j, run) {
-    if (!j) return "";
-    const s = j.state;
-    if (j.id === "j_todo_list") return "Hand: " + s.toDoHand;
-    if (j.id === "j_stencil" && run) {
-        let st = 0;
-        for (let i = 0; i < run.jokers.length; i++) if (run.jokers[i].id === "j_stencil") st++;
-        const x = Math.max(1, run.jokerSlots - run.jokers.length + st);
-        return "X" + x + " Mult";
-    }
-    if (j.id === "j_throwback" && run) return "X" + (1 + run.skips * 0.25).toFixed(2) + " Mult";
-    if (j.id === "j_swashbuckler" && run) {
-        const idx = run.jokers.indexOf(j);
-        return "+" + swashbucklerMult(run.jokers, idx, run.discountPercent || 0) + " Mult";
-    }
-    if (j.id === "j_invisible") return Math.floor(s.extra) + "/2 rounds";
-    if (j.id === "j_yorick") return Math.floor(s.extra) + " discards left (X" + s.xMult + ")";
-    if (j.id === "j_caino") return "X" + s.extra.toFixed(1) + " Mult";
-    if (j.id === "j_rocket") return "+$" + Math.floor(s.extra);
-    if (j.id === "j_turtle_bean") return "+" + Math.floor(s.extra) + " hand size";
-    if (j.id === "j_selzer") return Math.floor(s.extra) + " hands left";
-    if (j.id === "j_loyalty_card" && run) {
-        const n = (run.handsPlayedTotal || 0) - j.handsAtCreate;
-        const rem = (((4 - n) % 6) + 6) % 6;
-        return rem === 0 ? "Active next!" : rem + " hands left";
-    }
-    if (j.id === "j_idol" && run) return run.idolRank + " of " + run.idolSuit;
-    if (j.id === "j_mail" && run) return "Rank: " + run.mailCardId;
-    if (j.id === "j_ancient" && run && run.ancientSuit) return "Suit: " + run.ancientSuit;
-    if (j.id === "j_castle" && run) return "+" + s.chips + " Chips (" + run.castleSuit + ")";
-    if (s.xMult > 1.0 && !JOKER_TYPED_HAND[j.id]) return "X" + Number(s.xMult.toFixed(2)) + " Mult";
-    if (s.mult > 0) return "+" + s.mult + " Mult";
-    if (s.chips > 0) return "+" + s.chips + " Chips";
-    return "";
 }
 
 // ---- src/engine/scoring.js ----

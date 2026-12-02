@@ -133,13 +133,23 @@ test("evaluatePlay matches sim/core golden case (joker + bull + steel + red seal
 });
 
 test("all 150 jokers are explicitly handled across the engine (no generic fallback)", () => {
-    const engineCode = [
-        fs.readFileSync(path.join(__dirname, "../src/engine/jokers.js"), "utf8"),
-        fs.readFileSync(path.join(__dirname, "../src/engine/scoring.js"), "utf8"),
-        fs.readFileSync(path.join(__dirname, "../src/engine/shop.js"), "utf8"),
-        fs.readFileSync(path.join(__dirname, "../src/engine/consumables.js"), "utf8"),
-        fs.readFileSync(path.join(__dirname, "../src/engine/run.js"), "utf8"),
-    ].join("\n");
+    /** @param {string} dir @returns {string[]} */
+    const collectEngineJs = (dir) => {
+        /** @type {string[]} */
+        const outFiles = [];
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                outFiles.push(...collectEngineJs(full));
+            } else if (entry.name.endsWith(".js") && entry.name !== "items_data.js" && entry.name !== "contracts.js") {
+                outFiles.push(full);
+            }
+        }
+        return outFiles;
+    };
+    const engineCode = collectEngineJs(path.join(__dirname, "../src/engine"))
+        .map((p) => fs.readFileSync(p, "utf8"))
+        .join("\n");
 
     const missing = [];
     for (const j of JOKER_DEFS) {
