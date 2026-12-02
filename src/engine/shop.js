@@ -100,7 +100,7 @@ export function createJokerForRun(run, rarity, legendary, append, area) {
     /** @type {HandType} */
     let toDoHand = "High Card";
     if (key === "j_todo_list") {
-        toDoHand = rollToDoHand(run.rng, run.hands, null);
+        toDoHand = rollToDoHand(run.rng, run.hands, null, sortId);
     }
 
     let eternal = false;

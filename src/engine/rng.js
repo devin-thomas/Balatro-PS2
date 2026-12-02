@@ -1,6 +1,11 @@
 // Bit-exact port of Balatro's RNG layer (functions/misc_functions.lua + LuaJIT 2.1 Tausworthe PRNG).
 // Uses 32-bit unsigned integer pairs for 64-bit arithmetic so QuickJS on PS2 MIPS R5900 runs without BigInt overhead.
 
+/** @typedef {import("./contracts.js").HandType} HandType */
+/** @typedef {import("./contracts.js").PickKind} PickKind */
+/** @typedef {import("./contracts.js").PickSite} PickSite */
+/** @typedef {import("./contracts.js").RecordedPick} RecordedPick */
+
 const _dvBuf = new ArrayBuffer(8);
 const _dv = new DataView(_dvBuf);
 
@@ -180,17 +185,106 @@ export class LuaRandom {
     }
 }
 
+export class PickControl {
+    /**
+     * @param {readonly RecordedPick[] | null} [forcedPicks]
+     */
+    constructor(forcedPicks = null) {
+        /** @type {RecordedPick[]} */
+        this.log = [];
+        /** @type {Record<PickKind, RecordedPick[]> | null} */
+        this.forced = null;
+        if (forcedPicks) {
+            this.forced = {
+                todo_create: [],
+                todo_reroll: [],
+                orbital: [],
+                ox_most_played: [],
+            };
+            for (let i = 0; i < forcedPicks.length; i++) {
+                const p = forcedPicks[i];
+                this.forced[p.kind].push(p);
+            }
+        }
+        /** @type {string[]} */
+        this.problems = [];
+        /** @type {number} */
+        this.overridden = 0;
+        /** @type {number} */
+        this.step = 0;
+    }
+
+    /**
+     * @param {PickSite} site
+     * @param {HandType} drawn
+     * @param {readonly HandType[] | null} legal
+     * @returns {HandType}
+     */
+    decide(site, drawn, legal) {
+        /** @type {HandType} */
+        let hand = drawn;
+        if (this.forced) {
+            const q = this.forced[site.kind];
+            const f = q.shift();
+            if (f) {
+                if (!legal || legal.includes(f.hand)) {
+                    hand = f.hand;
+                    if (hand !== drawn) {
+                        this.overridden += 1;
+                    }
+                } else {
+                    this.problems.push(`forced ${f.hand} is not a legal outcome at ${site.kind}; kept ${drawn}`);
+                }
+            } else {
+                this.problems.push(`no recorded pick left for ${site.kind}; kept ${drawn}`);
+            }
+        }
+        /** @type {RecordedPick} */
+        const entry = { kind: site.kind, hand, step: this.step };
+        if (site.sort_id !== undefined) entry.sort_id = site.sort_id;
+        if (site.ante !== undefined) entry.ante = site.ante;
+        if (site.blind !== undefined) entry.blind = site.blind;
+        this.log.push(entry);
+        return hand;
+    }
+
+    /**
+     * @returns {RecordedPick[]}
+     */
+    takeLog() {
+        const taken = this.log;
+        this.log = [];
+        return taken;
+    }
+
+    /**
+     * @returns {RecordedPick[]}
+     */
+    unused() {
+        if (!this.forced) return [];
+        return [
+            ...this.forced.todo_create,
+            ...this.forced.todo_reroll,
+            ...this.forced.orbital,
+            ...this.forced.ox_most_played,
+        ];
+    }
+}
+
 export class RngState {
     /**
      * @param {string} seed
+     * @param {PickControl | null} [picks]
      */
-    constructor(seed) {
+    constructor(seed, picks = null) {
         /** @type {string} */
         this.seed = String(seed);
         /** @type {number} */
         this.hashedSeed = pseudohash(this.seed);
         /** @type {Record<string, number>} */
         this.states = Object.create(null);
+        /** @type {PickControl | null} */
+        this.picks = picks || null;
     }
 
     /**

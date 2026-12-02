@@ -113,7 +113,7 @@ export class BalatroRun {
         /** @type {string} */
         this.seed = seed;
         /** @type {RngState} */
-        this.rng = new RngState(seed);
+        this.rng = new RngState(seed, o.picks || null);
         /** @type {string} */
         this.deckKey = deckKey;
         /** @type {DeckDef} */
@@ -527,9 +527,14 @@ export class BalatroRun {
         if (!this.orbitalChoices[this.ante]) this.orbitalChoices[this.ante] = [null, null, null];
         const entry = this.orbitalChoices[this.ante];
         const pool = visibleHandsInPairsOrder(this.hands);
+        /** @type {readonly ("small" | "big" | "boss")[]} */
+        const blindNames = ["small", "big", "boss"];
         for (let slot = 0; slot < 3; slot++) {
             if (entry[slot]) continue;
-            entry[slot] = pool[elementIndex(this.rng, "orbital", pool.length)];
+            const drawn = pool[elementIndex(this.rng, "orbital", pool.length)];
+            entry[slot] = this.rng.picks
+                ? this.rng.picks.decide({ kind: "orbital", ante: this.ante, blind: blindNames[slot] }, drawn, pool)
+                : drawn;
         }
     }
 
@@ -1451,7 +1456,10 @@ export class BalatroRun {
             this.won = true;
         }
         if (blindProto.isBoss) {
-            this.mostPlayedHand = mostPlayedPokerHand(this.hands);
+            const drawnMost = mostPlayedPokerHand(this.hands);
+            this.mostPlayedHand = this.rng.picks
+                ? this.rng.picks.decide({ kind: "ox_most_played", ante: this.ante }, drawnMost, null)
+                : drawnMost;
         }
 
         if (blindProto.isBoss && this.challengeRules) {

@@ -733,6 +733,26 @@ export function assertNever(value) {
  * @property {number} [earnedDollars]
  */
 
+/** @typedef {"todo_create" | "todo_reroll" | "orbital" | "ox_most_played"} PickKind */
+
+/**
+ * @typedef {object} PickSite
+ * @property {PickKind} kind
+ * @property {number} [sort_id]
+ * @property {number} [ante]
+ * @property {"small" | "big" | "boss"} [blind]
+ */
+
+/**
+ * @typedef {object} RecordedPick
+ * @property {PickKind} kind
+ * @property {HandType} hand
+ * @property {number} [sort_id]
+ * @property {number} [ante]
+ * @property {"small" | "big" | "boss"} [blind]
+ * @property {number} [step]
+ */
+
 /**
  * @typedef {object} RunOptions
  * @property {string | null} [seed]
@@ -741,6 +761,7 @@ export function assertNever(value) {
  * @property {number} [stakeLevel]
  * @property {boolean} [seeded]
  * @property {Record<string, boolean> | null} [unlockedKeys]
+ * @property {import("./rng.js").PickControl | null} [picks]
  * @property {(type: string, payload: Record<string, unknown>, run: import("./run.js").BalatroRun) => void} [onEvent]
  */
 

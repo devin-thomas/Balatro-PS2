@@ -140,11 +140,72 @@ class LuaRandom {
         return Math.floor(d * (n - m + 1)) + m;
     }
 }
+class PickControl {
+    constructor(forcedPicks = null) {
+        this.log = [];
+        this.forced = null;
+        if (forcedPicks) {
+            this.forced = {
+                todo_create: [],
+                todo_reroll: [],
+                orbital: [],
+                ox_most_played: [],
+            };
+            for (let i = 0; i < forcedPicks.length; i++) {
+                const p = forcedPicks[i];
+                this.forced[p.kind].push(p);
+            }
+        }
+        this.problems = [];
+        this.overridden = 0;
+        this.step = 0;
+    }
+    decide(site, drawn, legal) {
+        let hand = drawn;
+        if (this.forced) {
+            const q = this.forced[site.kind];
+            const f = q.shift();
+            if (f) {
+                if (!legal || legal.includes(f.hand)) {
+                    hand = f.hand;
+                    if (hand !== drawn) {
+                        this.overridden += 1;
+                    }
+                } else {
+                    this.problems.push(`forced ${f.hand} is not a legal outcome at ${site.kind}; kept ${drawn}`);
+                }
+            } else {
+                this.problems.push(`no recorded pick left for ${site.kind}; kept ${drawn}`);
+            }
+        }
+        const entry = { kind: site.kind, hand, step: this.step };
+        if (site.sort_id !== undefined) entry.sort_id = site.sort_id;
+        if (site.ante !== undefined) entry.ante = site.ante;
+        if (site.blind !== undefined) entry.blind = site.blind;
+        this.log.push(entry);
+        return hand;
+    }
+    takeLog() {
+        const taken = this.log;
+        this.log = [];
+        return taken;
+    }
+    unused() {
+        if (!this.forced) return [];
+        return [
+            ...this.forced.todo_create,
+            ...this.forced.todo_reroll,
+            ...this.forced.orbital,
+            ...this.forced.ox_most_played,
+        ];
+    }
+}
 class RngState {
-    constructor(seed) {
+    constructor(seed, picks = null) {
         this.seed = String(seed);
         this.hashedSeed = pseudohash(this.seed);
         this.states = Object.create(null);
+        this.picks = picks || null;
     }
     pseudoseed(key) {
         let s = this.states[key];
@@ -1008,7 +1069,7 @@ function resolveEffectiveJoker(jokers, startIdx) {
         }
     }
 }
-function rollToDoHand(rng, handsTable, oldHand) {
+function rollToDoHand(rng, handsTable, oldHand, sortId = null) {
     const pool = [];
     for (let i = 0; i < HANDS_PAIRS_ORDER.length; i++) {
         const ht = HANDS_PAIRS_ORDER[i];
@@ -1018,7 +1079,12 @@ function rollToDoHand(rng, handsTable, oldHand) {
     while (true) {
         const idx = rng.randomRange("to_do", 1, pool.length) - 1;
         const pick = pool[idx];
-        if (pick !== oldHand || pool.length === 1) return pick;
+        if (pick !== oldHand || pool.length === 1) {
+            if (sortId !== null && rng.picks) {
+                return rng.picks.decide({ kind: "todo_create", sort_id: sortId }, pick, pool);
+            }
+            return pick;
+        }
     }
 }
 const JOKER_TYPED_HAND = {
@@ -1980,7 +2046,19 @@ function runEndOfRoundJokerHooks(jokers, handsTable, gameOver, env, out, rng) {
             if (j.state.mult - 4 <= 0) out.events.push({ type: "destroy_joker", sortId: j.sortId });
             else j.state.mult -= 4;
         } else if (j.id === "j_todo_list") {
-            j.state.toDoHand = rollToDoHand(rng, handsTable, j.state.toDoHand);
+            const pool = [];
+            for (let k = 0; k < HANDS_PAIRS_ORDER.length; k++) {
+                const ht = HANDS_PAIRS_ORDER[k];
+                if (handsTable[ht] && handsTable[ht].visible && ht !== j.state.toDoHand) pool.push(ht);
+            }
+            if (pool.length === 0) {
+                j.state.toDoHand = "High Card";
+            } else {
+                const drawn = pool[rng.randomRange("to_do", 1, pool.length) - 1];
+                j.state.toDoHand = rng.picks
+                    ? rng.picks.decide({ kind: "todo_reroll", sort_id: j.sortId }, drawn, pool)
+                    : drawn;
+            }
         } else if (j.id === "j_egg") {
             j.extraValue += 3;
         } else if (j.id === "j_gift") {
@@ -2955,7 +3033,7 @@ function createJokerForRun(run, rarity, legendary, append, area) {
     run.addUsed(key);
     let toDoHand = "High Card";
     if (key === "j_todo_list") {
-        toDoHand = rollToDoHand(run.rng, run.hands, null);
+        toDoHand = rollToDoHand(run.rng, run.hands, null, sortId);
     }
     let eternal = false;
     let perishTally = null;
@@ -5063,7 +5141,7 @@ class BalatroRun {
         const deckKey = challengeDef ? "b_challenge" : o.deckKey && DECK_BY_ID[o.deckKey] ? o.deckKey : "b_red";
         const stakeLevel = challengeDef ? 1 : Math.max(1, Math.min(8, o.stakeLevel || 1));
         this.seed = seed;
-        this.rng = new RngState(seed);
+        this.rng = new RngState(seed, o.picks || null);
         this.deckKey = deckKey;
         this.deckDef = DECK_BY_ID[deckKey];
         this.stakeLevel = stakeLevel;
@@ -5334,9 +5412,13 @@ class BalatroRun {
         if (!this.orbitalChoices[this.ante]) this.orbitalChoices[this.ante] = [null, null, null];
         const entry = this.orbitalChoices[this.ante];
         const pool = visibleHandsInPairsOrder(this.hands);
+        const blindNames = ["small", "big", "boss"];
         for (let slot = 0; slot < 3; slot++) {
             if (entry[slot]) continue;
-            entry[slot] = pool[elementIndex(this.rng, "orbital", pool.length)];
+            const drawn = pool[elementIndex(this.rng, "orbital", pool.length)];
+            entry[slot] = this.rng.picks
+                ? this.rng.picks.decide({ kind: "orbital", ante: this.ante, blind: blindNames[slot] }, drawn, pool)
+                : drawn;
         }
     }
     orbitalChoice(stage) {
@@ -6070,7 +6152,10 @@ class BalatroRun {
             this.won = true;
         }
         if (blindProto.isBoss) {
-            this.mostPlayedHand = mostPlayedPokerHand(this.hands);
+            const drawnMost = mostPlayedPokerHand(this.hands);
+            this.mostPlayedHand = this.rng.picks
+                ? this.rng.picks.decide({ kind: "ox_most_played", ante: this.ante }, drawnMost, null)
+                : drawnMost;
         }
         if (blindProto.isBoss && this.challengeRules) {
             if (this.challengeRules.setEternalAnte === defeatedAnte) {

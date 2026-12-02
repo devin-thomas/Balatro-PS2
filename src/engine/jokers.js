@@ -181,9 +181,10 @@ export function resolveEffectiveJoker(jokers, startIdx) {
  * @param {RngState} rng
  * @param {HandsTable} handsTable
  * @param {HandType | null} oldHand
+ * @param {number | null} [sortId]
  * @returns {HandType}
  */
-export function rollToDoHand(rng, handsTable, oldHand) {
+export function rollToDoHand(rng, handsTable, oldHand, sortId = null) {
     /** @type {HandType[]} */
     const pool = [];
     for (let i = 0; i < HANDS_PAIRS_ORDER.length; i++) {
@@ -194,7 +195,12 @@ export function rollToDoHand(rng, handsTable, oldHand) {
     while (true) {
         const idx = rng.randomRange("to_do", 1, pool.length) - 1;
         const pick = pool[idx];
-        if (pick !== oldHand || pool.length === 1) return pick;
+        if (pick !== oldHand || pool.length === 1) {
+            if (sortId !== null && rng.picks) {
+                return rng.picks.decide({ kind: "todo_create", sort_id: sortId }, pick, pool);
+            }
+            return pick;
+        }
     }
 }
 
@@ -1374,7 +1380,20 @@ export function runEndOfRoundJokerHooks(jokers, handsTable, gameOver, env, out, 
             if (j.state.mult - 4 <= 0) out.events.push({ type: "destroy_joker", sortId: j.sortId });
             else j.state.mult -= 4;
         } else if (j.id === "j_todo_list") {
-            j.state.toDoHand = rollToDoHand(rng, handsTable, j.state.toDoHand);
+            /** @type {HandType[]} */
+            const pool = [];
+            for (let k = 0; k < HANDS_PAIRS_ORDER.length; k++) {
+                const ht = HANDS_PAIRS_ORDER[k];
+                if (handsTable[ht] && handsTable[ht].visible && ht !== j.state.toDoHand) pool.push(ht);
+            }
+            if (pool.length === 0) {
+                j.state.toDoHand = "High Card";
+            } else {
+                const drawn = pool[rng.randomRange("to_do", 1, pool.length) - 1];
+                j.state.toDoHand = rng.picks
+                    ? rng.picks.decide({ kind: "todo_reroll", sort_id: j.sortId }, drawn, pool)
+                    : drawn;
+            }
         } else if (j.id === "j_egg") {
             j.extraValue += 3;
         } else if (j.id === "j_gift") {
