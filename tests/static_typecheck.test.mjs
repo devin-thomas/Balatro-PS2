@@ -47,3 +47,42 @@ test("tsc checkJs rejects unhandled union variant passed to assertNever (JS007/J
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 });
+
+test("tsconfig.ps2.json rejects browser DOM globals (e.g. document)", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "balatro-ps2-nodom-"));
+    try {
+        const fixturePath = path.join(tmpDir, "dom_leak.js");
+        const ps2CfgPath = path.join(tmpDir, "tsconfig.ps2.test.json");
+        const webCfgPath = path.join(tmpDir, "tsconfig.web.test.json");
+        fs.writeFileSync(fixturePath, 'export function leak() {\n    document.title = "x";\n}\n', "utf8");
+        fs.writeFileSync(
+            ps2CfgPath,
+            JSON.stringify({
+                extends: path.join(REPO_ROOT, "tsconfig.ps2.json").replace(/\\/g, "/"),
+                files: [fixturePath.replace(/\\/g, "/")],
+                include: [],
+                exclude: [],
+            }),
+            "utf8"
+        );
+        fs.writeFileSync(
+            webCfgPath,
+            JSON.stringify({
+                extends: path.join(REPO_ROOT, "tsconfig.web.json").replace(/\\/g, "/"),
+                files: [fixturePath.replace(/\\/g, "/")],
+                include: [],
+                exclude: [],
+            }),
+            "utf8"
+        );
+        const tscBin = path.join(REPO_ROOT, "node_modules", "typescript", "bin", "tsc");
+        const ps2Res = spawnSync(process.execPath, [tscBin, "-p", ps2CfgPath], { encoding: "utf8" });
+        assert.notEqual(ps2Res.status, 0, "Expected tsconfig.ps2.json to reject DOM global 'document'");
+        assert.match(ps2Res.stdout + ps2Res.stderr, /TS2584|TS2304|Cannot find name 'document'/);
+
+        const webRes = spawnSync(process.execPath, [tscBin, "-p", webCfgPath], { encoding: "utf8" });
+        assert.equal(webRes.status, 0, `Expected tsconfig.web.json to allow DOM globals: ${webRes.stdout}`);
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});

@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": [
+    "types/athena.d.ts",
+    "types/balatro-data.d.ts",
+    "types/modules.d.ts",
+    "src/entry.js",
+    "src/engine/**/*.js",
+    "src/ui/**/*.js"
+  ],
+  "exclude": [
+    "src/main.js",
+    "node_modules",
+    "build"
+  ]
+}
