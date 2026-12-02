@@ -1283,10 +1283,11 @@ async function canvasToPalettedPngUint8Array(canvas) {
         raw.set(indices.subarray(y * w, (y + 1) * w), y * (w + 1) + 1);
     }
     const cs = new CompressionStream("deflate");
+    const idatPromise = new Response(cs.readable).arrayBuffer();
     const writer = cs.writable.getWriter();
     await writer.write(raw);
     await writer.close();
-    const idat = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+    const idat = new Uint8Array(await idatPromise);
 
     const ihdr = new Uint8Array(13);
     const iv = new DataView(ihdr.buffer);
