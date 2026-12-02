@@ -28,6 +28,6 @@
     "src/main.js",
     "node_modules",
     "build",
-    "tests/oracle_dump"
+    "tools/reference_dump"
   ]
 }

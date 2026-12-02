@@ -4,5 +4,5 @@ build/
 runtime/
 node_modules/
 tests/golden/
-tests/oracle_dump/
+tools/reference_dump/
 package-lock.json

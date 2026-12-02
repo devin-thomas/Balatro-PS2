@@ -14,8 +14,7 @@ __pycache__/
 *.pyc
 .DS_Store
 Thumbs.db
-tests/oracle_dump/
-tests/golden/
+tools/reference_dump/target/
 node_modules/
 .mypy_cache/
 .pytest_cache/

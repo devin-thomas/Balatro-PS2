@@ -1,0 +1,94 @@
+{
+  "handeval": [
+    {
+      "name": "high_card",
+      "scoring": [
+        0
+      ],
+      "top": "High Card"
+    },
+    {
+      "name": "pair_with_stone",
+      "scoring": [
+        0,
+        1
+      ],
+      "top": "Pair"
+    },
+    {
+      "name": "four_fingers_flush",
+      "scoring": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "top": "Flush"
+    },
+    {
+      "name": "shortcut_straight",
+      "scoring": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "top": "Straight"
+    },
+    {
+      "name": "smeared_flush",
+      "scoring": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "top": "Flush"
+    },
+    {
+      "name": "five_of_a_kind",
+      "scoring": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "top": "Five of a Kind"
+    },
+    {
+      "name": "flush_house",
+      "scoring": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "top": "Flush House"
+    },
+    {
+      "name": "flush_five",
+      "scoring": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "top": "Flush Five"
+    }
+  ],
+  "play_cases": [
+    {
+      "chips": 162.0,
+      "dollars_after": 25,
+      "hand": "Pair",
+      "mult": 40.0,
+      "name": "joker_bull_steel_redseal_holo",
+      "score": 6480.0
+    }
+  ]
+}

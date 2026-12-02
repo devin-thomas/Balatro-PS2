@@ -3,7 +3,7 @@ import globals from "globals";
 
 export default [
     {
-        ignores: ["src/main.js", "build/**", "node_modules/**", "tests/oracle_dump/**", "runtime/**"],
+        ignores: ["src/main.js", "build/**", "node_modules/**", "tools/reference_dump/**", "runtime/**"],
     },
     js.configs.recommended,
     {
