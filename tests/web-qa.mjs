@@ -62,12 +62,53 @@ async function main() {
             const themeText = (await page.textContent("#theme-indicator"))?.trim() ?? "";
             const headingText = (await page.textContent("#builder-heading"))?.trim() ?? "";
             const bodyText = await page.innerText("body");
+            const fileWarnHidden = await page.locator("#file-protocol-warning").isHidden();
+            const hiddenDisplayStates = await Promise.all(
+                ["file-protocol-warning", "pipeline-box", "btn-download-again"].map(async (id) => {
+                    const display = await page.locator(`#${id}`).evaluate((el) => {
+                        const win = el.ownerDocument.defaultView;
+                        return win ? win.getComputedStyle(el).display : "missing";
+                    });
+                    return { id, display };
+                })
+            );
+            const shellBox = await page.locator(".app-shell").boundingBox();
+            const mainBox = await page.locator(".table-surface").boundingBox();
+            const viewportWidth = page.viewportSize()?.width ?? 1280;
+            const desktopBounds = {
+                viewportWidth,
+                shellRight: shellBox ? Math.ceil(shellBox.x + shellBox.width) : 0,
+                mainRight: mainBox ? Math.ceil(mainBox.x + mainBox.width) : 0,
+            };
+            const linkHrefs = await page
+                .locator("a.link-card")
+                .evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""));
 
             assert.equal(lang, "en", "Expected <html lang='en'>.");
             assert.equal(crtOverlayCount, 0, "Expected #crt-overlay to be removed from DOM.");
             assert.equal(langToggleCount, 0, "Expected #btn-toggle-lang to be removed from DOM.");
+            assert.equal(fileWarnHidden, true, "Expected #file-protocol-warning to stay hidden over HTTP.");
+            for (const entry of hiddenDisplayStates) {
+                assert.equal(
+                    entry.display,
+                    "none",
+                    `Expected #${entry.id} to render display:none when [hidden], got ${entry.display}`
+                );
+            }
+            assert.ok(
+                desktopBounds.shellRight <= desktopBounds.viewportWidth &&
+                    desktopBounds.mainRight <= desktopBounds.viewportWidth,
+                `Desktop layout clips past viewport (${desktopBounds.viewportWidth}px): shellRight=${desktopBounds.shellRight}, mainRight=${desktopBounds.mainRight}`
+            );
             assert.equal(themeText, "Felt", "Expected initial theme indicator to be 'Felt'.");
             assert.match(headingText, /WEB ISO BUILDER/);
+            assert.ok(
+                linkHrefs.length >= 2 &&
+                    linkHrefs.every((href) => href.startsWith("https://github.com/devin-thomas/Balatro-PS2")),
+                `Expected link cards to point to devin-thomas/Balatro-PS2, got: ${linkHrefs.join(", ")}`
+            );
+            assert.doesNotMatch(bodyText, /Discard \/ Sell/, "Stale Circle control copy found in rendered DOM.");
+            assert.doesNotMatch(bodyText, /Sort \/ Next Round/, "Stale Triangle control copy found in rendered DOM.");
 
             const ptMatch = PT_FORBIDDEN_RE.exec(bodyText);
             assert.equal(ptMatch, null, `Found Portuguese copy in rendered DOM: ${ptMatch?.[0]}`);

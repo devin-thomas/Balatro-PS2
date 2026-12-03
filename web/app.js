@@ -253,6 +253,7 @@ async function handleSelectedFile(file) {
     btnAgain.hidden = true;
     progressEl.removeAttribute("value");
     statusHand.textContent = "Building ISO...";
+    statusLvl.textContent = "1/5";
 
     /** @type {Record<string, string>} */
     const previewMap = {
@@ -263,13 +264,18 @@ async function handleSelectedFile(file) {
     };
 
     try {
+        if (typeof JSZip === "undefined") {
+            throw new Error(
+                "Could not load the zip library. Check your internet connection and reload, or use Build_Balatro_PS2.bat."
+            );
+        }
         const isoBytes = await runBrowserIsoPipeline(file, {
             onStage(stageNum, ratio, message) {
                 const pct = Math.min(100, Math.max(1, Math.round(ratio * 100)));
                 progressEl.value = pct;
                 pctLabel.textContent = `${pct}%`;
                 stageLabel.textContent = `[${stageNum}/5] ${message}`;
-                statusLvl.textContent = `lvl.${stageNum}`;
+                statusLvl.textContent = `${stageNum}/5`;
             },
             onPreview(name, sourceCanvas) {
                 const targetId = previewMap[name];
@@ -290,14 +296,15 @@ async function handleSelectedFile(file) {
         lastGeneratedIsoBytes = isoBytes;
         const sizeMb = (isoBytes.byteLength / (1024 * 1024)).toFixed(1);
         getRequiredEl("hud-iso-size").textContent = `${sizeMb} MB`;
-        statusHand.textContent = "ISO Completed!";
+        statusHand.textContent = "ISO Ready";
         btnAgain.hidden = false;
         triggerIsoDownload(isoBytes);
     } catch (err) {
         progressEl.value = 0;
         pctLabel.textContent = "ERROR";
         stageLabel.textContent = err instanceof Error ? err.message : String(err);
-        statusHand.textContent = "Ready on Table";
+        statusHand.textContent = "Build Failed";
+        statusLvl.textContent = "0/5";
     }
 }
 
@@ -370,7 +377,7 @@ window.addEventListener("DOMContentLoaded", () => {
             const btnTxt = getRequiredEl("copy-btn-text");
             btnTxt.textContent = "Copied!";
             setTimeout(() => {
-                btnTxt.textContent = "Copy Steam Path";
+                btnTxt.textContent = "Copy Path";
             }, 1800);
         } catch (_err) {}
     });

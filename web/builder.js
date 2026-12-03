@@ -54,7 +54,7 @@ async function fetchRepoBinary(relUrl) {
 export async function runBrowserIsoPipeline(fileBlob, callbacks) {
     const { onStage, onPreview } = callbacks;
 
-    onStage(1, 0.08, "Reading Balatro.exe and locating embedded LOVE archive...");
+    onStage(1, 0.08, "Reading your Balatro file...");
     const rawAb = await fileBlob.arrayBuffer();
     const zipSlice = extractZipPayload(rawAb);
     const zip = await JSZip.loadAsync(zipSlice);
@@ -64,10 +64,12 @@ export async function runBrowserIsoPipeline(fileBlob, callbacks) {
     const fontEntry = zip.file("resources/fonts/m6x11plus.ttf");
     const enEntry = zip.file("localization/en-us.lua");
     if (!gameEntry || !jokersEntry || !fontEntry || !enEntry) {
-        throw new Error("The selected file does not appear to be a valid copy of Balatro.exe.");
+        throw new Error(
+            "This file is not a valid PC copy of Balatro. Select Balatro.exe (Windows) or Balatro.love (macOS/Linux)."
+        );
     }
 
-    onStage(1, 0.16, "Loading PlayStation 2 runtime (AthenaEnv MIPS R5900)...");
+    onStage(1, 0.16, "Loading PlayStation 2 runtime...");
     const [elfBytes, iniBytes, cnfBytes, padsBytes, mainJsBytes, fontBytes] = await Promise.all([
         fetchRepoBinary("./runtime/athena.elf"),
         fetchRepoBinary("./runtime/athena.ini"),
@@ -79,20 +81,20 @@ export async function runBrowserIsoPipeline(fileBlob, callbacks) {
 
     const bootElfName = parseBootElfName(cnfBytes);
 
-    onStage(2, 0.26, "Extracting game.lua and English localization tables...");
+    onStage(2, 0.26, "Reading game data and English text...");
     const [enText, gameLua] = await Promise.all([enEntry.async("string"), gameEntry.async("string")]);
     const dataJsStr = generateBalatroDataJs(enText, gameLua);
     const dataJsBytes = new TextEncoder().encode(dataJsStr);
 
-    onStage(3, 0.42, "Optimizing card atlases for GS VRAM (512x512) and synthesizing shader...");
+    onStage(3, 0.42, "Converting cards, Jokers, and artwork for PlayStation 2...");
     const texEntries = await buildAllTexturesInBrowser(zip, onPreview);
 
-    onStage(4, 0.58, "Converting sound effects and music to SPU2 Hardware ADPCM (.adp)...");
+    onStage(4, 0.58, "Converting sound effects and music...");
     const sndEntries = await buildAllSoundsInBrowser(zip, (ratio, sfxName) => {
-        onStage(4, 0.58 + ratio * 0.3, `Encoding SPU2 ADPCM audio: ${sfxName}`);
+        onStage(4, 0.58 + ratio * 0.3, `Converting audio: ${sfxName}`);
     });
 
-    onStage(5, 0.92, "Mastering PlayStation 2 disc image (ISO-9660 + Joliet + RockRidge)...");
+    onStage(5, 0.92, "Building Balatro_PS2.iso...");
     /** @type {PipelineFileEntry[]} */
     const allFiles = [
         { path: bootElfName, data: elfBytes },
@@ -107,6 +109,7 @@ export async function runBrowserIsoPipeline(fileBlob, callbacks) {
     ];
 
     const isoUint8 = buildPs2IsoImage(allFiles);
-    onStage(5, 1.0, `ISO built successfully (${Math.round(isoUint8.byteLength / 1024)} KB)!`);
+    const sizeMb = (isoUint8.byteLength / (1024 * 1024)).toFixed(1);
+    onStage(5, 1.0, `Balatro_PS2.iso ready (${sizeMb} MB).`);
     return isoUint8;
 }

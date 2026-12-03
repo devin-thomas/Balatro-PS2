@@ -30,6 +30,10 @@
   padding: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   min-height: 100%;
@@ -324,12 +328,13 @@ body {
   border-radius: var(--radius-box);
   color: var(--col-text);
   font-family: var(--font-display);
-  padding: 8px 4px;
+  padding: 10px 6px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  gap: 6px;
   box-shadow: var(--shadow-hard);
   text-shadow: 1px 2px 0 var(--col-black);
 }
@@ -354,17 +359,8 @@ body {
 
 .hud-tall-btn strong {
   font-family: var(--font-mono);
-  font-size: 0.92rem;
+  font-size: 0.95rem;
   font-weight: 800;
-}
-
-.pad-badge {
-  background-color: rgba(12, 16, 18, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-family: var(--font-mono);
-  font-size: 0.65rem !important;
 }
 
 .hud-counters-col {
@@ -435,7 +431,8 @@ body {
 }
 
 .table-surface {
-  padding: 14px 22px 18px;
+  min-width: 0;
+  padding: 14px 20px 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -444,24 +441,24 @@ body {
 
 .top-trays-row {
   display: grid;
-  grid-template-columns: 1.75fr 1fr;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  gap: 14px;
 }
 
 .felt-tray {
+  min-width: 0;
   background-color: var(--col-felt-tray);
   border-radius: 10px;
-  padding: 10px 14px 6px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: center;
 }
 
 .tray-cards-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px;
 }
 
 .spec-card {
@@ -475,6 +472,12 @@ body {
   text-decoration: none;
   cursor: pointer;
   user-select: none;
+}
+
+.spec-card:hover,
+.spec-card:focus-visible,
+.spec-card:focus-within {
+  z-index: 40;
 }
 
 .spec-card:hover,
@@ -574,16 +577,14 @@ body {
   transform: translateX(-50%) scale(1);
 }
 
-.tray-counter {
-  font-family: var(--font-mono);
-  font-size: 0.76rem;
-  font-weight: 700;
-  color: var(--col-text);
-  text-shadow: 1px 2px 0 var(--col-black);
+.jokers-tray .spec-card:first-child .card-tooltip {
+  left: 0;
+  transform: translateX(0) scale(0.95);
 }
 
-.tray-counter-right {
-  text-align: right;
+.jokers-tray .spec-card:first-child:hover .card-tooltip,
+.jokers-tray .spec-card:first-child:focus-within .card-tooltip {
+  transform: translateX(0) scale(1);
 }
 
 .builder-stage {
@@ -620,6 +621,30 @@ body {
   margin: 0 auto;
 }
 
+.file-warning-banner {
+  background-color: #3d1d1a;
+  border: 2px solid var(--col-mult);
+  border-radius: var(--radius-well);
+  padding: 10px 14px;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--col-text);
+}
+
+.file-warning-banner strong {
+  color: var(--col-gold);
+  margin-right: 6px;
+}
+
+.file-warning-banner code {
+  font-family: var(--font-mono);
+  background-color: var(--col-hud-well);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  color: #bfe4ff;
+}
+
 .steam-helper-bar {
   background-color: var(--col-hud-box);
   border-radius: var(--radius-well);
@@ -653,6 +678,7 @@ body {
   font-size: 0.78rem;
   color: #bfe4ff;
   user-select: all;
+  word-break: break-all;
 }
 
 .btn-copy-path {
@@ -816,28 +842,6 @@ body {
 .btn-primary-action:active,
 .btn-download-ready:active {
   scale: 0.97;
-}
-
-.pad-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background-color: var(--col-black);
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  font-weight: 800;
-}
-
-.pad-cross {
-  color: #7cb6ff;
-  border: 1px solid #7cb6ff;
-}
-.pad-square {
-  color: #ff8cd6;
-  border: 1px solid #ff8cd6;
 }
 
 .pipeline-box {
@@ -1042,6 +1046,8 @@ progress::-moz-progress-bar {
 .badge-l1,
 .badge-r2 {
   border-radius: 5px;
+  padding: 0 7px;
+  font-size: 0.68rem;
   color: var(--col-gold);
   border: 1.5px solid var(--col-gold);
 }
@@ -1127,6 +1133,9 @@ progress::-moz-progress-bar {
 @media (max-width: 680px) {
   .table-surface {
     padding: 12px;
+  }
+  .jokers-tray .tray-cards-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .drop-inner-deck {
     flex-direction: column;
