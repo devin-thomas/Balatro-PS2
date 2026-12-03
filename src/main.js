@@ -6509,7 +6509,7 @@ class BalatroRun {
     }
 }
 
-// ---- src/ui/renderer.js ----
+// ---- src/ui/renderer_core.js ----
 const UI_TITLE = 0;
 const UI_NEW_RUN = 1;
 const UI_OPTIONS = 2;
@@ -7016,6 +7016,8 @@ function showBanner(text, color, duration = 110) {
     ui.bannerColor = color || COL_GOLD;
     ui.bannerTimer = duration;
 }
+
+// ---- src/ui/renderer_primitives.js ----
 const PAD_ICONS = {
     cross: { gx: 0, gy: 0 },
     circle: { gx: 1, gy: 0 },
@@ -7477,6 +7479,8 @@ function drawActiveBanner() {
     drawRoundedBox(130, by, 380, 28, COL_HUD_BG, ui.bannerColor || COL_GOLD, false);
     drawBoxText(130, by, 380, 28, ui.bannerText, 0.76, ui.bannerColor || COL_GOLD, ALIGN_HCENTER, 10);
 }
+
+// ---- src/ui/renderer_sprites.js ----
 const SEAL_ATLAS_POS = {
     Gold: { gx: 2, gy: 0 },
     Purple: { gx: 4, gy: 4 },
