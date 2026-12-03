@@ -8898,7 +8898,7 @@ function handleCollectionInput(pad, nav) {
     }
 }
 
-// ---- src/ui/screens.js ----
+// ---- src/ui/screens/shared_hud.js ----
 function getStageBlindProto(run, stage) {
     const id = stage === "Small" ? "bl_small" : stage === "Big" ? "bl_big" : run.bossChoice;
     return BLIND_BY_ID[id] || BLIND_BY_ID["bl_small"];
@@ -9270,6 +9270,8 @@ function drawTopTrays(run, activeZone = -1) {
         drawConsumableSprite(c, cx, cy, cW, cH);
     }
 }
+
+// ---- src/ui/screens/blind_select.js ----
 function drawBlindSelectScreen(run) {
     drawSwirlBackground(1);
     drawLeftHud(run);
@@ -9400,6 +9402,8 @@ function handleBlindSelectInput(pad, run) {
         playSfx("button");
     }
 }
+
+// ---- src/ui/screens/table.js ----
 function startScoringAnimation(playRes, prevChips) {
     const r = (playRes.result);
     const playedCards = r.playedCards || [];
@@ -10149,6 +10153,8 @@ function handleTableInput(pad, run, nav) {
         }
     }
 }
+
+// ---- src/ui/screens/round_eval.js ----
 function drawRoundEvalScreen(run) {
     drawSwirlBackground(3);
     drawLeftHud(run);
@@ -10234,6 +10240,8 @@ function handleRoundEvalInput(pad, run) {
         playSfx("button");
     }
 }
+
+// ---- src/ui/screens/shop.js ----
 function getShopFocusedDescription(run) {
     if (!run || !run.shop) return { name: "", badge: "", desc: "" };
     if (ui.shopFocus === 0 && run.shop.jokers[ui.shopCardCursor]) {
@@ -10698,6 +10706,8 @@ function handleShopInput(pad, run, nav) {
         }
     }
 }
+
+// ---- src/ui/screens/pack_open.js ----
 function drawPackOpenScreen(run) {
     drawSwirlBackground(1);
     drawLeftHud(run);
@@ -10891,6 +10901,8 @@ function handlePackOpenInput(pad, run, nav) {
         }
     }
 }
+
+// ---- src/ui/screens/modals.js ----
 function miniCardBgCol(card, bright) {
     if (!bright) return COL_CARD_PLAYED_BG;
     if (card.enhancement === "m_stone") return COL_ENH_STONE;
@@ -11340,6 +11352,8 @@ function handleRunInfoInput(pad) {
         playSfx("button");
     }
 }
+
+// ---- src/ui/screens/end_screen.js ----
 function drawEndScreen(run, isVictory) {
     drawSwirlBackground(isVictory ? 3 : 2);
     drawPanel(100, 62, 440, 298, COL_DARK_PANEL, isVictory ? COL_GOLD : COL_MULT);

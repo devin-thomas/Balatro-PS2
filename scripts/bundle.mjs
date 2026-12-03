@@ -43,7 +43,14 @@ const FILES = [
     "src/ui/menus/title_profile.js",
     "src/ui/menus/new_run.js",
     "src/ui/menus/options_collection.js",
-    "src/ui/screens.js",
+    "src/ui/screens/shared_hud.js",
+    "src/ui/screens/blind_select.js",
+    "src/ui/screens/table.js",
+    "src/ui/screens/round_eval.js",
+    "src/ui/screens/shop.js",
+    "src/ui/screens/pack_open.js",
+    "src/ui/screens/modals.js",
+    "src/ui/screens/end_screen.js",
     "src/entry.js",
 ];
 
