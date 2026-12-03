@@ -7751,7 +7751,7 @@ function drawStakeChipSprite(stakeLevel, x, y, size) {
     drawTile(TEX.chips, st.chipGx || 0, st.chipGy || 0, CHIP_SRC_W, CHIP_SRC_H, x, y, size, size, TEX_NORMAL, 0);
 }
 
-// ---- src/ui/menus.js ----
+// ---- src/ui/menus/title_profile.js ----
 const SEED_ALPHABET = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 function syncSettingsAndSave() {
     if (!ui.saveData) return;
@@ -8018,6 +8018,8 @@ function handleProfileInput(pad, nav) {
         ui.screen = UI_TITLE;
     }
 }
+
+// ---- src/ui/menus/new_run.js ----
 function drawNewRunScreen() {
     drawSwirlBackground(0);
     drawPanel(24, 10, 592, 398, COL_DARK_PANEL, COL_GOLD);
@@ -8464,6 +8466,8 @@ function tryLaunchStandardRun(startNewRunCb) {
     }
     startNewRunCb(null);
 }
+
+// ---- src/ui/menus/options_collection.js ----
 function getOptionRows(isPause) {
     const rows = [
         {

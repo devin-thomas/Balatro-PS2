@@ -40,7 +40,9 @@ const FILES = [
     "src/ui/renderer_core.js",
     "src/ui/renderer_primitives.js",
     "src/ui/renderer_sprites.js",
-    "src/ui/menus.js",
+    "src/ui/menus/title_profile.js",
+    "src/ui/menus/new_run.js",
+    "src/ui/menus/options_collection.js",
     "src/ui/screens.js",
     "src/entry.js",
 ];
