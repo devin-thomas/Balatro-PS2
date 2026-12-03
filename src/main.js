@@ -3000,7 +3000,7 @@ function useConsumableKey(run, key, targets, helpers) {
     return { ok: true, msg };
 }
 
-// ---- src/engine/shop.js ----
+// ---- src/engine/shop_tags.js ----
 function baseCenterCost(key) {
     if (JOKER_BY_ID[key]) return JOKER_BY_ID[key].cost;
     if (CONSUMABLE_BY_ID[key]) return CONSUMABLE_BY_ID[key].cost;
@@ -3153,6 +3153,23 @@ function consumableSellValue(run, c) {
     }
     return itemSellCost(baseCenterCost(c.id), null, run.discountPercent, c.extraValue || 0);
 }
+function modifyTagsForItem(run, item) {
+    if (item.shopType !== "Joker") return;
+    const j = item.item;
+    if (j.edition) return;
+    const pos = run.tags.findIndex(
+        (t) => t.id === "tag_foil" || t.id === "tag_holo" || t.id === "tag_polychrome" || t.id === "tag_negative"
+    );
+    if (pos === -1) return;
+    const tag = run.tags.splice(pos, 1)[0];
+    if (tag.id === "tag_foil") j.edition = "foil";
+    else if (tag.id === "tag_holo") j.edition = "holo";
+    else if (tag.id === "tag_polychrome") j.edition = "polychrome";
+    else if (tag.id === "tag_negative") j.edition = "negative";
+    item.couponed = true;
+}
+
+// ---- src/engine/shop.js ----
 function addTag(run, key, orbitalHand) {
     let copies = 0;
     if (key !== "tag_double") {
@@ -3281,21 +3298,6 @@ function applyNewBlindChoiceTags(run) {
             run.bossChoice = getNewBoss(run.rng, run.bossesUsed, run.ante, 8, run.bannedKeys);
         }
     }
-}
-function modifyTagsForItem(run, item) {
-    if (item.shopType !== "Joker") return;
-    const j = item.item;
-    if (j.edition) return;
-    const pos = run.tags.findIndex(
-        (t) => t.id === "tag_foil" || t.id === "tag_holo" || t.id === "tag_polychrome" || t.id === "tag_negative"
-    );
-    if (pos === -1) return;
-    const tag = run.tags.splice(pos, 1)[0];
-    if (tag.id === "tag_foil") j.edition = "foil";
-    else if (tag.id === "tag_holo") j.edition = "holo";
-    else if (tag.id === "tag_polychrome") j.edition = "polychrome";
-    else if (tag.id === "tag_negative") j.edition = "negative";
-    item.couponed = true;
 }
 function createCardForShop(run) {
     const tagPos = run.tags.findIndex((t) => t.id === "tag_uncommon" || t.id === "tag_rare");

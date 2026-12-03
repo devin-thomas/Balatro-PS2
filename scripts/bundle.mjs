@@ -29,6 +29,7 @@ const FILES = [
     "src/engine/scoring.js",
     "src/engine/pools.js",
     "src/engine/consumables.js",
+    "src/engine/shop_tags.js",
     "src/engine/shop.js",
     "src/engine/challenges.js",
     "src/engine/profile.js",
