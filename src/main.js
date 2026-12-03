@@ -4378,7 +4378,7 @@ function formatChallengeRuleText(rule, isCustom, locRuleMap) {
     return raw;
 }
 
-// ---- src/engine/profile.js ----
+// ---- src/engine/profile_core.js ----
 const SAVE_VERSION = 1;
 const SAVE_PATHS = [
     "mc0:/BALATRO/save.json",
@@ -5008,6 +5008,8 @@ function recordRunEvent(profile, type, payload, run) {
     evaluateDeckAndCollectionUnlocks(profile, run, unlockedNow);
     return unlockedNow;
 }
+
+// ---- src/engine/profile_storage.js ----
 let lastSaveStatus = "RAM";
 function getLastSaveStatus() {
     return lastSaveStatus;
