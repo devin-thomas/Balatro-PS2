@@ -26,7 +26,7 @@ Run all checks before committing:
   - `py -m ruff check tools tests/python`, `py -m ruff format --check tools tests/python`, `py -m mypy tools tests/python`, `py -m pytest tests/python`.
   - Annotate all parameters and returns (`-> None`), use `Final`, frozen dataclasses, `pathlib.Path`, `subprocess` argument sequences, and UTF-8 / LF line endings.
 - **Fixed-Width C Style (for any future native PS2SDK / `.c` / `.h` additions):**
-  - Follow `uppercut-c-style` rules: use the smallest exact-width alias (`u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`) from `game-kit` `det-core` (`det/types.h` with `DET_SDK_TYPES`), `char` only for text, `size_t` only for host and SDK sizes.
+  - Follow `uppercut-c-style` rules: use the smallest exact-width alias (`u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`) from `game-kit` `console-int-types` (`console_int_types.h` with `CONSOLE_INT_TYPES_FROM_SDK`), `char` only for text, `size_t` only for host and SDK sizes.
   - Attach pointer stars to the type (`const u8* bytes`, never `u8 *bytes`).
   - Use `u8` for `for` loops up to 256 with an explicit exit check before wrapping.
   - Configure `[tool.uppercut-c-style]` in `pyproject.toml` and run `uppercut-c-style` whenever `.c` or `.h` files are introduced.
